@@ -8,6 +8,7 @@ export type AreaState = { area: Area; label: string; state: 'ok' | 'problem' | '
 
 export type ReadinessInput = {
   now: Date; staleDays?: number;
+  exposureAvailable?: boolean;   // false when the plan does not include the Launch check: it is shown as part of the paid plans, never as a missing step
   scan: null | { at: Date; score: number | null; critical: number; high: number; introduced: number | null };
   exposure: null | { at: Date; active: boolean; results: { id: string; title: string; status: 'pass' | 'flag' | 'unverified'; severity: string | null }[]; changes: { id: string; title: string; outcome: string }[] };
   flows: { available: boolean; items: { name: string; status: 'passed' | 'failed' | 'blocked' | 'error' | 'running' | 'never_run'; flaky: boolean; at: Date | null; regressed: boolean; note?: string }[] };
@@ -35,7 +36,8 @@ export function buildReadiness(i: ReadinessInput): Readiness {
   }
 
   // ---- the launch check ----
-  if (!i.exposure) { add('exposure', 'partial', 'No launch check yet. It looks for leaked keys and open customer data.'); areas.push({ area: 'exposure', label: 'Launch check', state: 'incomplete', line: 'Not run yet', at: null, href: i.hrefs.exposure }); }
+  if (i.exposureAvailable === false) areas.push({ area: 'exposure', label: 'Launch check', state: 'none', line: 'Part of Creator and Agency', at: null, href: i.hrefs.exposure });
+  else if (!i.exposure) { add('exposure', 'partial', 'No launch check yet. It looks for leaked keys and open customer data.'); areas.push({ area: 'exposure', label: 'Launch check', state: 'incomplete', line: 'Not run yet', at: null, href: i.hrefs.exposure }); }
   else {
     const n0 = reasons.length; const e = i.exposure; const fresh = new Set(i.exposure.changes.filter((c) => c.outcome === 'new').map((c) => c.id));
     for (const r of e.results.filter((x) => x.status === 'flag')) add('exposure', r.severity === 'critical' ? 'stop' : 'fix', `${r.title}.${fresh.has(r.id) ? ' This was fine at the last check and is a problem now.' : ''}`, fresh.has(r.id));

@@ -1,5 +1,7 @@
 // Runs the exposure checks for a project and keeps each run, so a later run can be compared with the one before it.
 import { desc, eq } from 'drizzle-orm';
+import { hasFeature } from '../plans.ts';
+import { planForProject } from '../entitlements.ts';
 import { getDb, schema } from '../db/index.ts';
 import { auditSite, compareExposure, verdict, type ExposureResult } from '../../packages/security-exposure/index.ts';
 import { BlockedUrlError, checkUrl } from '../net/guard.ts';
@@ -10,6 +12,7 @@ const last = new Map<string, number>();   // one run per project every 20 second
 export type RunOut = { ok: true; run: { id: string; at: string; active: boolean; results: ExposureResult[] }; verdict: ReturnType<typeof verdict>; changes: ReturnType<typeof compareExposure>; previousAt: string | null } | { ok: false; status: number; error: string; message: string };
 
 export async function runExposureCheck(project: { id: string; liveUrl: string | null }, userId: string): Promise<RunOut> {
+  if (!hasFeature(await planForProject(project.id), 'exposure_checks')) return { ok: false, status: 403, error: 'plan_required', message: 'Launch checks are part of the Creator and Agency plans.' };   // the one entitlement policy, checked where the work starts
   if (!project.liveUrl) return { ok: false, status: 400, error: 'no_url', message: 'Add your live address to the project first.' };
   try { await checkUrl(project.liveUrl); } catch (e) { if (e instanceof BlockedUrlError) return { ok: false, status: 400, error: 'blocked_url', message: e.message }; throw e; }
   if (Date.now() - (last.get(project.id) ?? 0) < 20_000) return { ok: false, status: 429, error: 'too_soon', message: 'Please wait a few seconds before checking again.' };

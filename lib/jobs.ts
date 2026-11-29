@@ -21,7 +21,8 @@ import { recordKnowledge } from '../src/context/knowledge/index.ts';
 import { detectPatterns } from '../src/context/knowledge/patterns.ts';
 import { ruleLoader } from '../src/engines/rule-engine/RuleLoader.ts';
 import { createLlmClient } from '../src/engines/rule-engine/llm/index.ts';
-import { hasFeature } from './plans.ts';
+import { hasFeature, scanScope, OUTSIDE_PLAN_REASON } from './plans.ts';
+import { CATEGORIES, CATALOG } from './avara/catalog.ts';
 import { logError, redactError } from './security/redact.ts';
 import { planForScan } from './entitlements.ts';
 import type { ReviewResult } from '../src/engines/rule-engine/RuleTypes.ts';
@@ -35,19 +36,24 @@ export async function runScanJob(scanId: string): Promise<void> {
   const progress = (step: string, percent: number, stages?: import('../scanner/scanner.ts').ScanStages) => db.update(schema.scans).set({ progress: { step, percent, ...(stages ? { stages } : {}) } }).where(eq(schema.scans.id, scanId)).then(() => undefined, (e) => { logError(`progress not saved ${scanId}`, e); });
   await db.update(schema.scans).set({ status: 'running', startedAt: new Date(), progress: { step: 'Starting browser', percent: 5 } }).where(eq(schema.scans.id, scanId));
   try {
-    const out = await scanUrl(scan.url, scan.standard, (s, p, st) => { void progress(s, p, st); }, { goal: scan.goal ?? null, perfRuns: scan.rescanOf ? 3 : 1, onBlocker: (b) => { void saveEarlyBlocker(scanId, b); } });
+    // What this plan runs, decided once from the one entitlement policy (lib/plans.ts), BEFORE anything is measured: Free skips lab performance, AI,
+    // and every category outside UX, design, accessibility and the mobile checks that measure them. A scan made before this policy has no such skips.
+    const plan = await planForScan(scanId); const scope = scanScope(plan);
+    const outsideLabels = new Set(scope.outside.map((id) => CATEGORIES[id as keyof typeof CATEGORIES]?.label).filter(Boolean) as string[]);
+    const out = await scanUrl(scan.url, scan.standard, (s, p, st) => { void progress(s, p, st); }, { goal: scan.goal ?? null, perf: scope.performance, perfRuns: scan.rescanOf ? 3 : 1, onBlocker: (b) => { void saveEarlyBlocker(scanId, b); } });
     await db.update(schema.scans).set({ status: 'analyzing', progress: { step: 'Grouping findings and writing fixes', percent: 92 } }).where(eq(schema.scans.id, scanId));
     const a = analyze(out);
     // The AI fix writer runs after the report is saved (finishFixWriter), so the first usable fix never waits on a model.
     // Free scans (anonymous, or a Free workspace) make no AI call at all: no AI review, no AI fix wording. Every built-in check still runs, and
     // scores come only from measured checks, so a page scores the same on every plan.
-    const aiAllowed = hasFeature(await planForScan(scanId), 'ai_checks');
+    const aiAllowed = scope.ai;
     const fixTargets = aiAllowed && aiEnabledForFixes() ? selectFixTargets(a.issues).length : 0;
     const ai = !aiAllowed ? { used: false, reason: 'Free plan: automated checks only. No AI was used for this scan.', model: undefined as string | undefined }
       : fixTargets ? { used: false, reason: 'AI fix wording is still running; Avara’s own fixes are shown until it finishes.', model: undefined as string | undefined }
       : await enrich(out, a.issues);   // returns at once with the reason (off, no mapped fix): no model call
     // Avara's analysis must never cost the report: if it throws, the accessibility report is still saved and the failure is recorded.
     let av: AvaraAnalysis | null = null; const analyzers = { ...out.analyzers };
+    if (!scope.performance) analyzers.performance = { status: 'skipped', message: `${OUTSIDE_PLAN_REASON} Lab performance was not measured.` };
     try { if (process.env.AVARA_FAIL_ANALYZER === 'analysis') throw new Error('forced failure'); av = analyzeAvara(out, a); } catch (e) { analyzers.analysis = { status: 'failed', message: `The cross-category analysis did not complete: ${(e as Error).message.split('\n')[0].slice(0, 160)}` }; }
 
     // Paste-ready CSS for the main action is applied to a fresh copy of the page and remeasured at 320px and 390px before it is offered. The
@@ -57,7 +63,7 @@ export async function runScanJob(scanId: string): Promise<void> {
     // Report first: with AI on, the review is saved now with judgement rules marked pending, the scan completes, and the AI review runs after
     // (finishAiReview). Nothing a free user can open waits on it: the first fix comes from measured findings.
     const aiLater = aiAllowed && !!createLlmClient();
-    const rv = process.env.AVARA_FAIL_ANALYZER === 'review' ? { review: null, error: 'forced failure' } : await runReview(out, a, av, aiLater ? { llm: null, aiPending: true } : aiAllowed ? {} : { llm: null, aiExcluded: true });
+    const rv = process.env.AVARA_FAIL_ANALYZER === 'review' ? { review: null, error: 'forced failure' } : await runReview(out, a, av, { excluded: outsideLabels, ...(aiLater ? { llm: null, aiPending: true } : aiAllowed ? {} : { llm: null, aiExcluded: true }) });
     if (!rv.review) analyzers.review = { status: 'failed', message: `The rule review did not complete: ${rv.error ?? 'unknown error'}` }; else analyzers.review = { status: 'ok' };
     // DIFF-002 hero-layout comparison: diagnostic evidence kept beside the scan (never a finding, never scored), read through /api/scans/{id}/diagnostics.
     try { await putObject(`scans/${scanId}/diagnostics/diff-002.json`, JSON.stringify(heroDiagnostic(out))); } catch (e) { logError(`DIFF-002 diagnostic not stored ${scanId}`, e); }
@@ -107,7 +113,9 @@ export async function runScanJob(scanId: string): Promise<void> {
         avRows.evidenceRows.push(...(actionHitEvidence(scanId, out, avRows.findingRows.map((f) => ({ id: f.id as string, repairKey: f.repairKey, ruleId: f.ruleId }))) as unknown as typeof avRows.evidenceRows));
         await insertAvara(tx as never, avRows);
       }
-      const lr = launchRows(scanId, out); for (const c of chunk(lr)) await tx.insert(schema.launchChecks).values(c);
+      // The launch pack probes run in the page as one unit (shared with the main-action measurement), so entries outside the plan are dropped here, before anything is stored.
+      const catOfRule = new Map(CATALOG.map((r) => [r.id, r.category as string]));
+      const lr = launchRows(scanId, out).filter((r) => r.hostRuleId === 'pack' || !scope.outside.includes(catOfRule.get(r.hostRuleId) ?? '')); for (const c of chunk(lr)) await tx.insert(schema.launchChecks).values(c);
     });
     if (rv.review && !aiLater) { try { await detectPatterns(); } catch (e) { logError('pattern detection failed', e); } }
     // A rescan compares each earlier finding with a fresh, comparable check. Failing to run the checks leaves "could not verify", never "fixed".

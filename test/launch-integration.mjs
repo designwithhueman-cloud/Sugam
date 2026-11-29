@@ -67,7 +67,7 @@ try {
     const html = await (await free.request.get(`${base}/scans/${x.id}`)).text();
     check('free report page: no launch-check panel or its evidence in the HTML', !html.includes('launch-checks') && !html.includes('launch/action-hit'));
     const p = await free.newPage(); await p.goto(`${base}/scans/${x.id}`); const t = await p.locator('main').innerText();
-    check('free report: separate totals for recommended fixes and observations', /\d+ recommended fixes/.test(t) && /\d+ observations/.test(t), (t.match(/\d+ recommended fixes · \d+ observations/) ?? [''])[0]);
+    check('free report: separate totals for recommended fixes and observations', /\d+ recommended fix(es)?/.test(t) && /\d+ observations?/.test(t), (t.match(/\d+ recommended fix(?:es)? · \d+ observations?/) ?? [''])[0]);
     check('free report: one issue opens with where it is, its fix and how to check it', (await p.getByTestId('see-fix').count()) >= 1 && await p.getByTestId('see-fix').first().click().then(async () => { await p.waitForTimeout(300); const m = await p.locator('main').innerText(); return /How to check it/.test(m) && /Where:/.test(m); }));
     const pp = await paid.newPage(); await pp.goto(`${base}/scans/${(await scan(paid, '/launch/specific-cta.html')).id}`); const tp = await pp.locator('main').innerText();
     check('paid report page: the launch-check panel is shown', await pp.getByTestId('launch-checks').isVisible());

@@ -101,4 +101,14 @@ export function scoreRecords(records: ScoreInput[], profile: CoverageProfile, he
 /** Coverage profile 0.2: a category's admitted checks must all run (or be decided not applicable). AI rules are never required: a Free scan
  *  (no AI) and a Paid scan of the same page get the same scores. */
 export const DEFAULT_PROFILE: CoverageProfile = { version: 'avara-coverage-0.2', required: {} };
+/** The profile for one scan, read from that scan's own saved records: a category whose every rule was recorded as `outside_plan` (skipped before it ran
+ *  because the plan does not include it) is not applicable and is left out of the page average, with that reason shown. A scan with no such records
+ *  (every scan made before plan scoping, and every paid scan) gets the default profile, so a stored score never changes. */
+export function profileFromRecords(records: { category: string; reason: string | null }[]): CoverageProfile {
+  const by = new Map<CatCode, { category: string; reason: string | null }[]>();
+  for (const r of records) { const c = catOf(r.category); if (c) (by.get(c) ?? by.set(c, []).get(c)!).push(r); }
+  const inapplicable: Partial<Record<CatCode, string>> = {};
+  for (const [c, rs] of by) if (rs.length && rs.every((r) => r.reason === 'outside_plan')) inapplicable[c] = 'Outside the Free plan.';
+  return Object.keys(inapplicable).length ? { ...DEFAULT_PROFILE, version: `${DEFAULT_PROFILE.version}+plan-scope`, inapplicable } : DEFAULT_PROFILE;
+}
 export { label as categoryLabel };

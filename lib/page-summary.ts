@@ -17,6 +17,8 @@ export type PageSummary = {
   locked: { level: Item['level']; category: string }[];
   firstFix: { id: string; title: string; location: string; sentence: string; level: Item['level']; category: string; categoryLabel: string; fixText: string | null } | null;
   categories: SummaryCategory[];
+  /** Categories left out of this scan because the plan does not include them (skipped before they ran, not in the score). Empty on a paid scan and on any scan made before plan scoping. */
+  outsidePlan: string[];
 };
 
 const RULE_CAT = new Map(CATALOG.map((r) => [r.id, r.category]));
@@ -78,6 +80,6 @@ export function pageSummary(report: Report): PageSummary {
     policy: lib?.policy ?? null, score: report.score, reason: report.score == null ? report.scoreReason ?? 'No score for this scan.' : null,
     contributing: lib?.contributing ?? 0, scorable: lib?.scorable ?? 0, issues, fixes, observations: v.board.totals.review, severity: sev, locked,
     firstFix: lead ? { id: lead.id, title: lead.title, location: lead.location, sentence: lead.sentence, level: lead.level, category: leadCat ?? '', categoryLabel: leadCat ? CATEGORIES[leadCat].label : '', fixText: lead.fixText } : null,
-    categories,
+    categories, outsidePlan: categories.filter((c) => c.status === 'not_applicable').map((c) => c.label),
   };
 }

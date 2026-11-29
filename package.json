@@ -12,7 +12,8 @@
     "test:all": "node scripts/test-all.mjs",
     "test:list": "node scripts/test-all.mjs --list",
     "batch": "node --experimental-strip-types scripts/batch.ts",
-    "reliability": "node --experimental-strip-types scripts/reliability.ts"
+    "reliability": "node --experimental-strip-types scripts/reliability.ts",
+    "plan-scope": "node --experimental-strip-types scripts/plan-scope.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

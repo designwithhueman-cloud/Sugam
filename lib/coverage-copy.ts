@@ -1,10 +1,11 @@
 // Sentences about coverage, built only from the scan's per-rule records (library.coverage). Shared by the report page and the panel so they match.
 import type { AvaraReport } from './report-types.ts';
 type Lib = AvaraReport['library'];
-const REASON: Record<string, string> = { ai_pending: 'AI still checking', ai_no_answer: 'AI gave no answer', missing_detector: 'no detector built', ai_unavailable: 'AI review unavailable', missing_input: 'needed input was missing', not_applicable: 'not applicable to this page', analyzer_error: 'analyzer error', needs_person: 'needs a person', rollup_no_inputs: 'summary with nothing to summarise', unknown_historical: 'no saved result (older scan)' };
+const REASON: Record<string, string> = { outside_plan: 'outside your plan', ai_pending: 'AI still checking', ai_no_answer: 'AI gave no answer', missing_detector: 'no detector built', ai_unavailable: 'AI review unavailable', missing_input: 'needed input was missing', not_applicable: 'not applicable to this page', analyzer_error: 'analyzer error', needs_person: 'needs a person', rollup_no_inputs: 'summary with nothing to summarise', unknown_historical: 'no saved result (older scan)' };
 const n = (k: number, one: string, many = one + 's') => `${k} ${k === 1 ? one : many}`;
 /** What would let a skipped rule run, by its saved skip reason. A rule with no saved reason says so; nothing is guessed. */
 export const REMEDY: Record<string, string> = {
+  outside_plan: 'This check is part of the paid plans. It was not run on this scan and is not part of the score.',
   ai_unavailable: 'Turn on AI review (AVARA_AI=on with a Claude or Gemini key) and rescan.',
   ai_pending: 'Nothing to do: the AI checks are running and this report updates when they finish.',
   ai_no_answer: 'AI review is on, but the model did not answer (rate limit, overload or refusal). Rescan later, or raise the provider quota (for Gemini, turn on billing).',

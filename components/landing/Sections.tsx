@@ -26,9 +26,9 @@ export function Plans() {
             <h3 className="mt-3 flex items-center gap-2.5 text-xl font-semibold tracking-tight text-ink"><span aria-hidden className={`grid size-9 shrink-0 place-items-center rounded-full ${p.id === 'agency' ? 'bg-ink text-[#d9f56e]' : 'bg-[#d9f56e] text-ink'}`}>{free ? <Zap className="size-4" /> : p.id === 'site' ? <Rocket className="size-4" /> : <Building2 className="size-4" />}</span>{p.name}</h3>
             <p className="mt-4"><span className="text-4xl font-semibold tracking-tight text-ink">{p.price}</span> <span className="text-base text-neutral-700">{p.period}</span></p>
             <p className="mt-2 text-lg leading-snug text-ink">{p.tagline}</p>
-            <dl className="mt-5 flex-1 space-y-3 border-t border-black/10 pt-5" data-testid={`plan-rows-${p.id}`}>
+            <dl className="mt-4 flex-1 space-y-2 border-t border-black/10 pt-4" data-testid={`plan-rows-${p.id}`}>
               {PLAN_ROWS.map((row) => { const v = row.values[p.id]; const no = v === 'Not included'; const [head, ...rest] = v.split(' · '); return (
-                <div key={row.label} className="flex gap-3" data-testid={`plan-row-${row.label === 'AI-assisted checks' ? 'ai' : row.label === 'Automated checks' ? 'auto' : 'scores'}`}>
+                <div key={row.label} className="flex gap-3" data-testid={`plan-row-${({ 'AI-assisted checks': 'ai', 'Checks that run': 'auto', 'Fixes and evidence': 'scores', 'Launch check and journeys': 'launch' } as Record<string, string>)[row.label] ?? 'row'}`}>
                   {no ? <Minus aria-hidden className="mt-1 size-5 shrink-0 text-neutral-400" /> : <Check aria-hidden className="mt-1 size-5 shrink-0 text-[#3b7a00]" />}
                   <div className="min-w-0">
                     <dt className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-[0.1em] text-[#432099]">{row.label === 'AI-assisted checks' && <Sparkles aria-hidden className="size-3.5" />}{row.label}</dt>

@@ -21,7 +21,8 @@ export async function loadReadiness(project: { id: string }, org: string, plan: 
     scan = { at: s.latest.completedAt, score: s.score?.score ?? null, critical: t?.critical ?? 0, high: t?.high ?? 0, introduced: s.change?.introduced ?? null };
   }
   // launch check
-  const runs = await latestRuns(project.id, 2); let exposure: ReadinessInput['exposure'] = null;
+  const exposureAvailable = hasFeature(plan, 'exposure_checks');
+  const runs = exposureAvailable ? await latestRuns(project.id, 2) : []; let exposure: ReadinessInput['exposure'] = null;
   if (runs[0]) { const [cur, prev] = runs; exposure = { at: new Date(cur.at), active: cur.active, results: cur.results, changes: prev && prev.url === cur.url ? compareExposure(prev.results, cur.results) : [] }; }
   // flows
   const available = hasFeature(plan, 'saved_flows'); const items: ReadinessInput['flows']['items'] = [];
@@ -31,5 +32,5 @@ export async function loadReadiness(project: { id: string }, org: string, plan: 
     const res = cur.result as unknown as FlowRun | null;
     items.push({ name: f.name, status: cur.status as ReadinessInput['flows']['items'][number]['status'], flaky: !!res?.flaky, at: cur.finishedAt ?? cur.startedAt, note: cur.status === 'blocked' && res ? [blockedSummary(res)?.sentence, prev?.status === 'failed' ? 'The previous run failed, and this run could not check whether it was fixed.' : ''].filter(Boolean).join(' ') : undefined, regressed: !!(res && prev?.result && cur.status === 'failed' && compareRuns(prev.result as unknown as FlowRun, res).result === 'regressed') });
   }
-  return buildReadiness({ now: new Date(), scan, exposure, flows: { available, items }, hrefs: { scan: scanHref, exposure: `${base}/launch-check`, flows: `${base}/flows` } });
+  return buildReadiness({ now: new Date(), scan, exposure, exposureAvailable, flows: { available, items }, hrefs: { scan: scanHref, exposure: `${base}/launch-check`, flows: `${base}/flows` } });
 }

@@ -18,7 +18,7 @@ export default async function OrgLayout({ children, params }: { children: React.
     .innerJoin(schema.organizations, eq(schema.organizations.id, schema.memberships.organizationId)).where(eq(schema.memberships.userId, user.id)).orderBy(asc(schema.organizations.name));
   return (
     <div className="flex min-h-screen flex-col bg-sand lg:flex-row">
-      <Sidebar org={org} orgName={a.org.name} planName={PLANS.find((p) => p.id === a.org.plan)?.name ?? a.org.plan} workspaces={workspaces} user={{ email: user.email, name: user.name }} sites={rows.map((r) => ({ id: r.id, name: r.name, url: r.live || r.staging, client: r.client }))} />
+      <Sidebar org={org} orgName={a.org.name} planName={PLANS.find((p) => p.id === a.org.plan)?.name ?? a.org.plan} free={a.org.plan === 'free'} workspaces={workspaces} user={{ email: user.email, name: user.name }} sites={rows.map((r) => ({ id: r.id, name: r.name, url: r.live || r.staging, client: r.client }))} />
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );

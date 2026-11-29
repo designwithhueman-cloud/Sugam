@@ -29,7 +29,7 @@ export async function siteStats(projectId: string) {
     byFix: count(['design', 'no_code', 'dev'] as const, (i) => i.roleTag),
     bySeverity: count(['critical', 'serious', 'moderate', 'minor'] as const, (i) => i.severity),
     buckets: { confirmed: issues.filter((i) => i.bucket === 'confirmed_failure').length, review: issues.filter((i) => i.bucket === 'needs_review').length, passes: issues.filter((i) => i.bucket === 'verified_pass').length },
-    change: change ? { resolved: change.resolved.length, introduced: change.introduced.length, persisting: change.persisting.length, delta: score.score != null && prevScore?.score != null ? score.score - prevScore.score : null } : null,
+    change: change ? { resolved: change.resolved.length, introduced: change.introduced.length, persisting: change.persisting.length, delta: score.score != null && prevScore?.score != null && (score.scope ?? '') === (prevScore.scope ?? '') ? score.score - prevScore.score : null, scopeChanged: prevScore?.score != null && (score.scope ?? '') !== (prevScore.scope ?? '') } : null,   // a score is only compared with one that left out the same categories
     score,
   };
 }

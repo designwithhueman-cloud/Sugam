@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.ts';
 import { ruleLoader } from '../../src/engines/rule-engine/RuleLoader.ts';
 import { recordsFromHistory, summarize, bucketOf, type CoverageSummary, type RuleRecord } from '../../src/engines/rule-engine/RuleCoverage.ts';
-import { DEFAULT_PROFILE, scoreRecords, type ScoreResult } from './scoring.ts';
+import { profileFromRecords, scoreRecords, type ScoreResult } from './scoring.ts';
 import { canonicalFor, type CatCode } from './catalog.ts';
 
 export type ScanCoverage = {
@@ -40,7 +40,7 @@ export function buildCoverage(loaded: NonNullable<Awaited<ReturnType<typeof load
   // later admission never rescores an old scan. A record without saved execution evidence is treated as not run.
   const confirmed = [...new Map(fs.filter((f) => f.bucket === 'confirmed_failure').map((f) => [f.repairKey, f])).values()];
   const blocker = confirmed.find((f) => f.goalImpact === 'blocks');
-  const strict = scoreRecords(records.map((r) => (r.execution === 'ran' && !r.evidence.length ? { ...r, execution: 'unknown' } : r)), DEFAULT_PROFILE,
+  const strict = scoreRecords(records.map((r) => (r.execution === 'ran' && !r.evidence.length ? { ...r, execution: 'unknown' } : r)), profileFromRecords(records),
     blocker ? `A confirmed blocker on the main task (${canonicalFor(blocker.ruleId) ?? blocker.ruleId}) comes before any average.` : null);
   const review = fs.filter((f) => f.bucket === 'needs_review');
   const human = { ...summary.human, reviewFindings: review.length, reviewRepairs: new Set(review.map((f) => f.repairKey)).size, confirmedRepairs: confirmed.length, repairGroups };

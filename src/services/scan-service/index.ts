@@ -49,12 +49,12 @@ export function buildWebsiteContext(out: ScanOutput, a: Analysis | null, av: Ava
 }
 
 /** Runs the whole review. Never throws: a failure becomes a note and the rest of the report is unaffected. */
-export async function runReview(out: ScanOutput, a: Analysis | null, av: AvaraAnalysis | null, opts: { llm?: LlmClient | null; aiPending?: boolean; aiExcluded?: boolean } = {}): Promise<{ review: ReviewResult | null; error?: string }> {
+export async function runReview(out: ScanOutput, a: Analysis | null, av: AvaraAnalysis | null, opts: { llm?: LlmClient | null; aiPending?: boolean; aiExcluded?: boolean; excluded?: ReadonlySet<string> } = {}): Promise<{ review: ReviewResult | null; error?: string }> {
   try {
     const loader = ruleLoader(); const ids = new Set(loader.loadAllRules().flatMap((r) => (r.evaluator && 'detectors' in r.evaluator ? r.evaluator.detectors ?? [] : [])));
     const ctx = { ...buildWebsiteContext(out, a, av, ids), aiPending: opts.aiPending, aiExcluded: opts.aiExcluded };
     const llm = opts.llm === undefined ? createLlmClient() : opts.llm;
-    const review = await new RuleEngine(loader, llm).review(ctx);
+    const review = await new RuleEngine(loader, llm).review(ctx, { excluded: opts.excluded });
     const sig = out.viewports.find((v) => v.name === 'desktop')?.signals ?? null;
     let local = false; try { const h = new URL(out.finalUrl).hostname; local = h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h.endsWith('.localhost'); } catch { /* keep false */ }
     return { review: { ...review, tracks: trackReports(sig, local) } };

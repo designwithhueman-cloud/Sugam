@@ -89,7 +89,7 @@ export function LandingPage() {
           {/* 6. What it costs */}
           <section id="pricing" aria-labelledby="pricing-h" className={section}>
             <div><p className={kicker}>Pricing</p><h2 id="pricing-h" className={`mt-4 ${h2}`}>Start with the page you’ll <span className="text-vio-deep">share first</span></h2>
-              <p className="mt-5 text-xl leading-relaxed text-neutral-800"><strong className="font-semibold text-ink">Free works today.</strong> Creator and Agency are on a waitlist until checkout opens. Every plan gets the same score for the same page.</p></div>
+              <p className="mt-5 text-xl leading-relaxed text-neutral-800"><strong className="font-semibold text-ink">Free works today.</strong> Creator and Agency are on a waitlist until checkout opens. Free checks UX, design and accessibility. The paid plans add performance, the Launch check, journeys and AI-assisted review. A category scores the same on every plan; the page score averages the categories a plan checks.</p></div>
             <div className="mt-10"><Plans /></div>
           </section>
 

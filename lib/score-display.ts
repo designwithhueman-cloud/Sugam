@@ -4,7 +4,7 @@
 import { loadRecords } from './avara/coverage.ts';
 import { loadReport } from './report.ts';
 
-export type ShownScore = { score: number | null; reason: string | null };
+export type ShownScore = { score: number | null; reason: string | null; scope?: string };   // scope: the categories this score left out (outside the plan), so two scores are only compared when their scope is the same
 export const NO_ELIGIBLE = 'No rule has been admitted for scoring yet, so nothing is scored.';
 
 export async function strictScore(scanId: string, status?: string): Promise<ShownScore> {
@@ -14,7 +14,8 @@ export async function strictScore(scanId: string, status?: string): Promise<Show
   if (!loaded.records.some((r) => r.scoreEligible)) return { score: null, reason: NO_ELIGIBLE };
   // The same object the report renders (lib/page-summary.ts): one score everywhere.
   const ps = (await loadReport(scanId))?.pageSummary;
-  return ps?.score != null ? { score: ps.score, reason: null } : { score: null, reason: ps?.reason ?? 'No score is available for this scan.' };
+  const scope = (ps?.outsidePlan ?? []).slice().sort().join('|');
+  return ps?.score != null ? { score: ps.score, reason: null, scope } : { score: null, reason: ps?.reason ?? 'No score is available for this scan.', scope };
 }
 export async function strictScores(scans: { id: string; status?: string }[]): Promise<Record<string, ShownScore>> {
   return Object.fromEntries(await Promise.all(scans.map(async (s) => [s.id, await strictScore(s.id, s.status)] as const)));

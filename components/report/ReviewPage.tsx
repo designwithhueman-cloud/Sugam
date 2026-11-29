@@ -194,7 +194,7 @@ export function ReviewPage({ report, access, mode = 'owner' }: { report: Report;
         {access !== 'paid' && mode === 'owner' && (
           <section aria-labelledby="up-h" className="mt-14 rounded-[1.75rem] bg-[#e6f9b6] p-7 sm:p-9" data-testid="upgrade">
             <h2 id="up-h" className="text-2xl font-semibold tracking-tight text-ink">Unlock every finding and fix</h2>
-            <p className="mt-2 max-w-2xl text-lg text-ink">This free scan ran every built-in check, with no AI, and gave you the score, the counts and your first fix. Creator adds AI-assisted checks for your site and opens every finding and fix. Agency does it across client projects, with shareable reports.</p>
+            <p className="mt-2 max-w-2xl text-lg text-ink">This free scan checked UX, design and accessibility (with the mobile checks that measure them), used no AI, and gave you the score, the counts and your first fix. Creator adds performance, the Launch check, journeys and AI-assisted checks for your site, and opens every finding and fix. Agency does it across client projects, with shareable reports.</p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Link href="/upgrade?plan=site" className="inline-flex min-h-12 items-center rounded-full bg-ink px-6 text-lg font-semibold text-white hover:bg-neutral-800" data-testid="join-creator">Join Creator waitlist</Link>
               <Link href="/upgrade?plan=agency" className="inline-flex min-h-12 items-center rounded-full border-2 border-ink px-6 text-lg font-semibold text-ink hover:bg-white/60" data-testid="join-agency">Join Agency waitlist</Link>

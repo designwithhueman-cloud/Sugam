@@ -18,7 +18,7 @@ const itemCls = (on: boolean, sub = false) => cn(
   on ? 'bg-[#ece6ff] font-semibold text-[#2a1470]' : 'text-pine-700 hover:bg-pine-100 hover:text-ink',
 );
 
-export function Sidebar({ org, orgName, planName, workspaces, sites, user }: { org: string; orgName: string; planName: string; workspaces: Workspace[]; sites: Site[]; user: { email: string; name: string | null } }) {
+export function Sidebar({ org, orgName, planName, free = false, workspaces, sites, user }: { org: string; orgName: string; planName: string; free?: boolean; workspaces: Workspace[]; sites: Site[]; user: { email: string; name: string | null } }) {
   const path = usePathname();
   const [open, setOpen] = React.useState(false);
   const switcher = React.useRef<HTMLDetailsElement>(null);
@@ -36,8 +36,8 @@ export function Sidebar({ org, orgName, planName, workspaces, sites, user }: { o
   const project: Item[] = site ? [
     { href: `${pb}/ready`, label: 'Ready to launch?', icon: Rocket, on: path.startsWith(`${pb}/ready`), sub: true },
     { href: pb, label: 'Overview', icon: LayoutDashboard, on: path === pb, sub: true },
-    { href: `${pb}/page-security`, label: 'Page & security', icon: ShieldCheck, on: ['/page-security', '/reports', '/launch-check'].some((x) => path.startsWith(pb + x)), sub: true },
-    { href: `${pb}/flows`, label: 'Journeys', icon: Workflow, on: path.startsWith(`${pb}/flows`), sub: true },
+    { href: `${pb}/page-security`, label: free ? 'Findings' : 'Page & security', icon: ShieldCheck, on: ['/page-security', '/reports', '/launch-check'].some((x) => path.startsWith(pb + x)), sub: true },
+    ...(free ? [] : [{ href: `${pb}/flows`, label: 'Journeys', icon: Workflow, on: path.startsWith(`${pb}/flows`), sub: true }]),
     { href: `${pb}/history`, label: 'History', icon: GitCompare, on: path.startsWith(`${pb}/history`) || path.startsWith(`${pb}/compare`), sub: true },
     { href: `${pb}/scanner`, label: 'Run a scan', icon: ScanSearch, on: path.startsWith(`${pb}/scanner`), sub: true },
   ] : [];

@@ -18,6 +18,8 @@ import { LaunchCheckPanel } from '@/components/dashboard/LaunchCheckPanel.tsx';
 import { RescanButton } from '@/components/report/RescanButton.tsx';
 import { DayDate, Panel, btnOutline, btnPrimary } from '@/components/dashboard/bits.tsx';
 import { scanStates } from '@/lib/project-results.ts';
+import { hasFeature } from '@/lib/plans.ts';
+import { planForProject } from '@/lib/entitlements.ts';
 import { cn } from '@/lib/utils.ts';
 
 export const dynamic = 'force-dynamic';
@@ -37,7 +39,8 @@ export default async function PageSecurity({ params }: { params: Promise<{ org: 
   const latest = s.latest; const report = latest ? await loadReport(latest.id) : null; const view = report ? buildView(report, report.locked ? 'free' : 'paid') : null;
   const items = view ? [...(view.primary ? [view.primary] : []), ...view.others].filter((i) => i.level !== 'review') : []; const review = view ? [...(view.primary ? [view.primary] : []), ...view.others].filter((i) => i.level === 'review') : [];
   const groups = [...GROUPS.map(([g]) => g), 'Other'].map((g) => [g, items.filter((i) => groupOf(i) === g)] as const).filter(([, l]) => l.length);
-  const origin = originOf(p.liveUrl); const verified = await isVerified(projectId, origin); const token = origin ? ownershipToken(projectId, origin) : null; const runs = await latestRuns(projectId, 2);
+  const plan = await planForProject(projectId); const exposure = hasFeature(plan, 'exposure_checks');   // the one entitlement policy
+  const origin = originOf(p.liveUrl); const verified = exposure ? await isVerified(projectId, origin) : false; const token = exposure && origin ? ownershipToken(projectId, origin) : null; const runs = exposure ? await latestRuns(projectId, 2) : [];
   const href = (it: Item) => (latest ? `/scans/${latest.id}${it.issueId ? `?issue=${it.issueId}` : ''}` : base);
   const analyzers = view?.scope?.analyzers ?? [];
 
@@ -71,16 +74,24 @@ export default async function PageSecurity({ params }: { params: Promise<{ org: 
         {!latest ? <p className="mt-2 text-pine-700">Nothing has run yet.</p> : (
           <ul className="mt-3 space-y-2 text-[15px]">
             {analyzers.length ? analyzers.map((a) => <li key={a.name} data-testid="check-row" data-status={a.status} className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold text-ink">{CHECK[a.name] ?? a.name}</span><span className={a.status === 'ok' ? 'text-[#174a32]' : a.status === 'failed' ? 'text-[#7a1f0b]' : 'text-[#6b3b00]'}>{RAN[a.status] ?? a.status}</span>{a.message && <span className="text-pine-700">{a.message}</span>}</li>) : <li className="text-pine-700">Which checks ran was not recorded for this scan.</li>}
-            <li data-testid="check-row" data-status={verified ? 'ok' : 'needs_owner'} className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold text-ink">Checks that read your site’s public files</span><span className={verified ? 'text-[#174a32]' : 'text-[#6b3b00]'}>{verified ? 'Allowed: you confirmed this site is yours' : 'Need the owner: confirm the site is yours in the security section below'}</span></li>
+            {exposure && (<li data-testid="check-row" data-status={verified ? 'ok' : 'needs_owner'} className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold text-ink">Checks that read your site’s public files</span><span className={verified ? 'text-[#174a32]' : 'text-[#6b3b00]'}>{verified ? 'Allowed: you confirmed this site is yours' : 'Need the owner: confirm the site is yours in the security section below'}</span></li>)}
           </ul>)}
       </Panel>
 
+      {exposure ? (
       <Panel aria-labelledby="sec-h" className="mt-6 p-5 sm:p-7" data-testid="security-section">
         <h2 id="sec-h" className={h2}>Security</h2>
         <p className="mb-4 mt-1 max-w-2xl text-sm text-pine-600">Separate from the page findings above: it looks for leaked keys, public private files and open customer data. Some checks only run once the owner confirms the site is theirs.</p>
         <LaunchCheckPanel projectId={projectId} liveUrl={p.liveUrl} verified={verified} tag={token ? metaTag(token) : null} canVerify={canManage(pa.role)}
           initial={runs[0] ? { at: runs[0].at, active: runs[0].active, results: runs[0].results, verdict: verdict(runs[0].results) } : null} />
       </Panel>
+      ) : (
+        <Panel aria-labelledby="out-h" className="mt-6 p-5 sm:p-7" data-testid="outside-plan">
+          <h2 id="out-h" className={h2}>Outside your plan</h2>
+          <p className="mt-1 max-w-2xl text-sm text-pine-600">The Free plan checks UX, design and accessibility, including the mobile checks that measure them. These are part of Creator and Agency, and were not run on this scan. Paid plans are on the waitlist while billing is being set up.</p>
+          <ul className="mt-3 space-y-1 text-[15px] text-pine-700">{['Performance measurement', 'Launch check: leaked keys, public files, open tables', 'Journeys and preview-vs-published comparisons', 'AI-assisted review'].map((x) => <li key={x} data-testid="outside-item">{x}</li>)}</ul>
+        </Panel>
+      )}
     </main>
   );
 }

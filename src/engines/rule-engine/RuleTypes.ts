@@ -72,7 +72,7 @@ export type Coverage = { rules: number; decided: number; weightDecided: number; 
 
 /** Why a rule produced no decision. Each is a different situation and they are never merged: a missing detector is unbuilt work, missing AI is configuration,
  *  missing input means the scan did not capture what the detector reads, an analyzer error is a failure, and unknown_historical is an old scan that never saved it. */
-export type SkipReason = 'missing_detector' | 'ai_unavailable' | 'ai_no_answer' | 'ai_pending' | 'missing_input' | 'not_applicable' | 'analyzer_error' | 'needs_person' | 'rollup_no_inputs' | 'unknown_historical';
+export type SkipReason = 'missing_detector' | 'ai_unavailable' | 'ai_no_answer' | 'ai_pending' | 'missing_input' | 'not_applicable' | 'analyzer_error' | 'needs_person' | 'rollup_no_inputs' | 'unknown_historical' | 'outside_plan';
 export interface RuleOutcome { ruleId: string; result: RuleResult; method: Method; observation: string; evidence: string[]; confidence: number; reason?: string; skip?: SkipReason; detectorsRan?: string[]; /** the graded AI review of this criterion (paid plans), after grounding was checked in code */ ai?: { grade: AiGrade; observation: string; grounding: AiGrounding | null; recommendation: string; grounded: boolean }; /** a hybrid rule decided by AI: what its detectors measured before the model was asked */ measuredResult?: RuleResult; userImpact?: string; businessImpact?: string }
 
 /** What the evaluators are given. All of it comes from the scan; none of it is rules. */

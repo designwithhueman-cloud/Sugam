@@ -21,6 +21,12 @@ export async function planForScan(scanId: string): Promise<PlanId> {
   if (!s.createdBy) return 'free';
   return planForUser(s.createdBy);
 }
+export async function planForOrg(orgId: string): Promise<PlanId> {
+  const db = await getDb(); const [o] = await db.select({ plan: schema.organizations.plan }).from(schema.organizations).where(eq(schema.organizations.id, orgId)); return o?.plan ?? 'free';
+}
+export async function planForProject(projectId: string): Promise<PlanId> {
+  const db = await getDb(); const [r] = await db.select({ plan: schema.organizations.plan }).from(schema.projects).innerJoin(schema.organizations, eq(schema.organizations.id, schema.projects.organizationId)).where(eq(schema.projects.id, projectId)); return r?.plan ?? 'free';
+}
 export async function planForUser(userId: string): Promise<PlanId> {
   const db = await getDb();
   const orgIds = (await db.select({ id: schema.memberships.organizationId }).from(schema.memberships).where(eq(schema.memberships.userId, userId))).map((r) => r.id);

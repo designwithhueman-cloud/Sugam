@@ -307,6 +307,7 @@
     "sugam/form-input-type"
    ],
    "tests": [
+    "ai-review-server.mjs",
     "avara-catalog.mjs",
     "avara.mjs",
     "batch-runner.mjs",
@@ -328,9 +329,13 @@
     "landing.mjs",
     "launch-integration.mjs",
     "launch-pack.mjs",
+    "launch-report.mjs",
     "not-run-reasons.mjs",
     "phone-product.mjs",
     "phone-widths.mjs",
+    "plan-access.mjs",
+    "plan-policy.mjs",
+    "plan-scope.mjs",
     "policy-engine.mjs",
     "project-results-ui.mjs",
     "redaction-pipeline.mjs",
@@ -768,6 +773,7 @@
     "sugam/form-input-type"
    ],
    "tests": [
+    "ai-review-server.mjs",
     "avara-catalog.mjs",
     "avara.mjs",
     "batch-runner.mjs",
@@ -789,9 +795,13 @@
     "landing.mjs",
     "launch-integration.mjs",
     "launch-pack.mjs",
+    "launch-report.mjs",
     "not-run-reasons.mjs",
     "phone-product.mjs",
     "phone-widths.mjs",
+    "plan-access.mjs",
+    "plan-policy.mjs",
+    "plan-scope.mjs",
     "policy-engine.mjs",
     "project-results-ui.mjs",
     "redaction-pipeline.mjs",
@@ -1482,7 +1492,8 @@
    "tests": [
     "detector-pack.mjs",
     "launch-integration.mjs",
-    "launch-pack.mjs"
+    "launch-pack.mjs",
+    "plan-scope.mjs"
    ],
    "fixture": "fixture-proven",
    "realSite": "not run: needs independent review (test/audit-real-sites.mjs)",
@@ -1794,6 +1805,7 @@
     "pc/buzzwords"
    ],
    "tests": [
+    "plan-scope.mjs",
     "value-detectors.mjs"
    ],
    "fixture": "fixture-proven",
@@ -1845,6 +1857,7 @@
     "avara-catalog.mjs",
     "fix-format.mjs",
     "launch-pack.mjs",
+    "plan-scope.mjs",
     "rule-engine.mjs",
     "scoring.mjs"
    ],

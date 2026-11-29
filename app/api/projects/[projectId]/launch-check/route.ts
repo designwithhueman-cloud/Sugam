@@ -4,6 +4,8 @@ import { projectAccess, sameOrigin } from '@/lib/access.ts';
 import { isVerified, metaTag, originOf, ownershipToken } from '@/lib/security/ownership.ts';
 import { latestRuns, runExposureCheck } from '@/lib/security/service.ts';
 import { verdict } from '@/packages/security-exposure/index.ts';
+import { hasFeature } from '@/lib/plans.ts';
+import { planForProject } from '@/lib/entitlements.ts';
 
 export const dynamic = 'force-dynamic';
 const err = (status: number, error: string, message: string) => NextResponse.json({ error, message }, { status });
@@ -11,6 +13,7 @@ const err = (status: number, error: string, message: string) => NextResponse.jso
 async function gate(projectId: string) {
   const user = await currentUser(); if (!user) return { res: err(401, 'unauthorised', 'Sign in to run a launch check.') };
   const access = await projectAccess(user, projectId); if (!access) return { res: err(404, 'not_found', 'Project not found.') };   // not a member: same answer as a missing project
+  if (!hasFeature(await planForProject(projectId), 'exposure_checks')) return { res: err(403, 'plan_required', 'Launch checks are part of the Creator and Agency plans.') };
   return { user, project: access.project, role: access.role };
 }
 

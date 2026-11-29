@@ -23,6 +23,8 @@ import { ScreenshotCrop } from '@/components/report/ScreenshotCrop.tsx';
 import { LEVELS } from '@/lib/levels.ts';
 import { cn } from '@/lib/utils.ts';
 import { ScanProgress } from '@/components/ScanProgress.tsx';
+import { RescanButton } from '@/components/report/RescanButton.tsx';
+import { hasFeature } from '@/lib/plans.ts';
 import { ProjectTabs } from '@/components/dashboard/ProjectTabs.tsx';
 import { ChangesPanel } from '@/components/dashboard/ChangesPanel.tsx';
 import { projectChanges, journeySummary, scanStates } from '@/lib/project-results.ts';
@@ -42,6 +44,46 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
   const [client] = await db.select().from(schema.clients).where(eq(schema.clients.id, p.clientId));
   const s = await siteStats(p.id);
   const [org0] = await db.select({ plan: schema.organizations.plan }).from(schema.organizations).where(eq(schema.organizations.id, p.organizationId));
+  // The Free overview is four things: the page score, the top confirmed issue, View fix, and Rescan. Everything else (changes, journeys, readiness, the
+  // accessibility breakdown) is part of the paid plans or lives on the Findings and History tabs.
+  if (!hasFeature(org0?.plan ?? 'free', 'full_report')) {
+    const fRoot = `/app/${org}`, fBase = `${fRoot}/projects/${p.id}`; const fStates = await scanStates(p.id);
+    const fReport = s.latest ? await loadReport(s.latest.id) : null; const fView = fReport ? buildView(fReport, 'free') : null;
+    const fLead = fView?.primary && fView.primary.kind !== 'review' ? fView.primary : null; const fHref = s.latest ? `/scans/${s.latest.id}${fLead?.issueId ? `?issue=${fLead.issueId}` : ''}` : fBase;
+    const outside = fReport?.pageSummary?.outsidePlan ?? [];
+    return (
+      <main id="main" className="mx-auto w-full max-w-[76rem] px-4 pb-16 pt-5 sm:px-6 lg:px-10 lg:pt-8" data-testid="free-overview">
+        <PageHead crumbs={[{ label: oa.org.name, href: fRoot }, { label: 'Client projects', href: `${fRoot}/projects` }, ...(client ? [{ label: client.name }] : [])]} current="Project overview" title={p.name} sub={<>{p.liveUrl || p.stagingUrl}</>} />
+        <ProjectTabs base={fBase} active="overview" free />
+        {fStates.running && (
+          <Panel aria-labelledby="run-h" className="mb-6 p-5 sm:p-7" data-testid="scan-running">
+            <h2 id="run-h" className={cn(h2, '[overflow-wrap:anywhere]')}>Scanning {fStates.running.url}</h2>
+            <div className="mt-4"><ScanProgress id={fStates.running.id} url={fStates.running.url} /></div>
+          </Panel>)}
+        {fStates.failed && !fStates.running && (
+          <div role="alert" data-testid="scan-failed" className="mb-6 rounded-2xl border border-[#f1b8a8] bg-[#fde7e1] p-5 text-[#7a1f0b]"><h2 className="text-lg font-semibold">The last scan could not finish</h2><p className="mt-1">{fStates.failed.error?.message ?? 'The scan failed.'}</p></div>)}
+        {!s.latest || !fView ? (fStates.running ? null : <Panel aria-labelledby="none-h" className="p-5 sm:p-7"><h2 id="none-h" className={h2}>No scans yet</h2><p className="mt-1 max-w-2xl text-pine-700">Run the first scan of {p.liveUrl || p.stagingUrl || 'this site'} to see its page score and the first thing to fix.</p><Link href={`${fBase}/scanner`} className={cn(btnPrimary, 'mt-4')}>Run the first scan<ArrowRight aria-hidden className="size-4" /></Link></Panel>) : (
+          <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+            <Panel aria-labelledby="fscore-h" className="p-5 sm:p-7" data-testid="free-score">
+              <h2 id="fscore-h" className="text-sm font-medium text-pine-600">Page score</h2>
+              <p className="mt-1 text-[3rem] font-semibold leading-none tracking-tight text-ink tabular-nums">{s.score?.score != null ? s.score.score : 'Not scored'}{s.score?.score != null && <span className="text-xl text-pine-600">/100</span>}</p>
+              <p className="mt-3 text-sm text-pine-600">{outside.length ? 'UX, design, accessibility and the mobile checks that measure them. Other checks are outside the Free plan and not in this score.' : s.score?.reason ?? ''}</p>
+            </Panel>
+            <Panel aria-labelledby="ftop-h" className="p-5 sm:p-7" data-testid="free-top-issue">
+              <h2 id="ftop-h" className="text-sm font-medium text-pine-600">Top confirmed issue</h2>
+              {fLead ? (<>
+                <h3 className="mt-1 text-xl font-semibold leading-snug text-ink sm:text-2xl" data-testid="free-top-title">{fLead.title}</h3>
+                {fLead.location && <p className="mt-1 text-[15px] text-pine-700">{fLead.location}</p>}
+                {fLead.sentence && <p className="mt-2 max-w-2xl text-[15px] text-[#3d3654]">{fLead.sentence}</p>}
+                <div className="mt-4 flex flex-wrap items-center gap-3"><Link href={fHref} className={btnPrimary} data-testid="view-fix">View fix<ArrowRight aria-hidden className="size-4" /></Link><RescanButton scanId={s.latest.id} label="Rescan" /></div>
+              </>) : (<>
+                <p className="mt-1 text-lg font-semibold text-ink" data-testid="free-no-issue">No confirmed issues in what was checked.</p>
+                <div className="mt-4"><RescanButton scanId={s.latest.id} label="Rescan" /></div>
+              </>)}
+            </Panel>
+          </div>)}
+      </main>);
+  }
   const readiness = await loadReadiness(p, org, org0?.plan ?? 'free');
   const root = `/app/${org}`, base = `${root}/projects/${p.id}`;
   const report = s.latest ? await loadReport(s.latest.id) : null;
@@ -90,7 +132,7 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
         </Panel>
       ) : (<>
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Latest scan">
-          <Stat accent="border-t-[#c9c4b8]" label="Score" value={s.score?.score != null ? String(s.score.score) : 'Not scored'} note={s.score?.score == null ? (s.score?.reason ?? '') : s.change?.delta != null ? `${s.change.delta >= 0 ? '+' : ''}${s.change.delta} since the last scan` : 'No earlier score'} small={s.score?.score == null} />
+          <Stat accent="border-t-[#c9c4b8]" label="Score" value={s.score?.score != null ? String(s.score.score) : 'Not scored'} note={s.score?.score == null ? (s.score?.reason ?? '') : s.change?.delta != null ? `${s.change.delta >= 0 ? '+' : ''}${s.change.delta} since the last scan` : (s.change as { scopeChanged?: boolean } | null)?.scopeChanged ? 'Not compared: the earlier scan covered different checks' : 'No earlier score'} small={s.score?.score == null} />
           <Stat accent="border-t-[#e0623a]" label="Recommended fixes" value={String(recommended)} note={t ? [t.critical && `${t.critical} critical`, t.high && `${t.high} before launch`, t.medium && `${t.medium} to improve`].filter(Boolean).join(' · ') || 'Nothing to fix' : ''} />
           <Stat accent="border-t-[#7c5cf0]" label="Observations" value={String(t?.review ?? 0)} note="Worth a look. A person decides; they never count as failures." />
           <Stat accent="border-t-[#2f9e6a]" label="Since the last check" value={changes?.state === 'compared' ? `${changes.fixed.length} fixed` : changes?.state === 'baseline' ? 'Baseline' : '–'} note={changes?.state === 'compared' ? `${changes.new.length} new · ${changes.unverified.length} could not verify` : changes?.state === 'baseline' ? 'First scan of this page. Changes show after the next one.' : ''} />
