@@ -14,7 +14,7 @@ export function normKey(url: string): string {
 }
 export const pathOf = (url: string) => { try { const u = new URL(url); return u.pathname || '/'; } catch { return '/'; } };
 
-export type RawLink = { text: string; href: string; attrHref: string; id: string; testId: string; aria: string; targetBlank: boolean; visible: boolean; idCount: number; hrefCount: number };
+export type RawLink = { text: string; href: string; attrHref: string; id: string; testId: string; aria: string; targetBlank: boolean; visible: boolean; idCount: number; hrefCount: number; place?: 'header' | 'footer' | 'page' };
 /** Why a link must not be followed, or null when it may be. Mirrors the safety rules a saved flow runs under. */
 export function skipReason(l: RawLink, origin: string): string | null {
   if (!l.visible) return 'hidden link';
@@ -82,6 +82,9 @@ export function holds(a: Assertion, page: PageSnapshot): boolean | null {
 /** Plain-words description of one success condition, for the owner to read and edit. */
 export function describeAssertion(a: Assertion): string {
   const nice = (s: string) => s.replace(/^[#.]|\[|\]|"|'|data-testid=|id\*?=|\*=/g, ' ').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const link = (sel: string) => /^a:is\(\[href="(.+?)"\]/.exec(sel)?.[1] ?? /^a\[href="(.+?)"\]/.exec(sel)?.[1];   // a link selected by its exact address
+  if (a.type === 'visible' && link(a.selector)) return `The link to ${link(a.selector)} is on the page`;
+  if (a.type === 'text_contains' && a.selector && link(a.selector)) return `The link says “${a.text}”`;
   if (a.type === 'visible') return `The ${nice(a.selector)} appears`;
   if (a.type === 'hidden') return `The ${nice(a.selector)} is gone`;
   if (a.type === 'text_contains') return `The page says “${a.text}”`;
@@ -92,25 +95,75 @@ export function describeAssertion(a: Assertion): string {
 export type FoundPage = { snapshot: PageSnapshot; from: PageSnapshot | null; linkText: string; steps: Step[]; depth: number };   // from: the page the last click started on
 const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 
+// ---- calls to action that lead to another site ----
+export type SourcePage = { url: string; steps: Step[]; links: RawLink[] };   // a page the browser looked at, and the clicks that reach it
+const CTA_PURPOSES = new Set<JourneyPurpose>(['booking', 'signup', 'contact', 'pricing']);
+const PLACES = ['header', 'page', 'footer'] as const;
+const escSel = (v: string) => v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+const clickWords = (steps: Step[]) => steps.map((s) => `Click ‘${(s.label ?? '').replace(/^Click ‘?|’$/g, '') || (s as { selector?: string }).selector}’`);
+/** Primary calls to action found on the pages the browser looked at that lead to ANOTHER site (a booking scheduler, a checkout, a sign-up app). The other site is
+ *  never opened: the journey checks the link where it was found (present, labelled, pointing where it did) and says what it did not check. The same destination
+ *  linked from the header, the footer and the page body is one journey. Decided only from what a visitor reads: the link's words and the destination's path. */
+export function externalJourneys(sources: SourcePage[], origin: string, startUrl: string): Journey[] {
+  type Occ = { src: SourcePage; label: string; place: typeof PLACES[number]; dest: URL; attr: string; purpose: JourneyPurpose };
+  const groups = new Map<string, Occ[]>();
+  for (const src of sources) for (const l of src.links) {
+    if (!l.visible || !l.attrHref || l.attrHref.length > 400) continue;
+    let dest: URL; try { dest = new URL(l.href); } catch { continue; }
+    if (!/^https?:$/.test(dest.protocol) || dest.origin === origin) continue;
+    const label = (l.text || l.aria).replace(/\s+/g, ' ').trim().slice(0, 100); if (!label || DESTRUCTIVE_WORDS.test(label)) continue;
+    const purpose = purposeOf({ linkText: label, path: dest.pathname, title: '', h1: '' }); if (!CTA_PURPOSES.has(purpose)) continue;
+    const key = `ext:${dest.origin}${dest.pathname.replace(/\/+$/, '').toLowerCase()}`;
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push({ src, label, place: l.place ?? 'page', dest, attr: l.attrHref, purpose });
+  }
+  const rank: Record<JourneyPurpose, number> = { booking: 0, signup: 1, pricing: 2, contact: 3, login: 4, other: 5 };
+  const out: Journey[] = [];
+  for (const [dkey, occs] of groups) {
+    const best = [...occs].sort((a, b) => a.src.steps.length - b.src.steps.length || PLACES.indexOf(a.place) - PLACES.indexOf(b.place) || a.label.length - b.label.length)[0];
+    const purpose = occs.map((o) => o.purpose).sort((a, b) => rank[a] - rank[b])[0];
+    // The destination is the address without its query or fragment, so the same destination linked with different tracking parameters from the header, the page and the footer matches.
+    const base = best.attr.split(/[?#]/)[0]; const sel = `a:is([href="${escSel(base)}"],[href^="${escSel(base)}?"],[href^="${escSel(base)}#"]):visible`; if (sel.length > 480) continue;
+    const foundIn = PLACES.filter((p) => occs.some((o) => o.place === p)); const where = foundIn.length ? ` (${foundIn.length > 1 ? `${foundIn.slice(0, -1).join(', ')} and ${foundIn.at(-1)}` : foundIn[0]})` : '';
+    const here = occs.filter((o) => o.src === best.src).length;   // links to it on the page it was found on: the same links repeated on every other page are not counted again
+    const dest = best.dest.toString(); const host = best.dest.host;
+    const wait = { id: `ext-${best.src.steps.length + 1}-1`, action: 'wait_for', selector: sel, timeoutMs: 5000, label: `Find the “${best.label}” link`, expect: [{ type: 'visible', selector: sel }, { type: 'text_contains', selector: sel, text: best.label }] } as Step;
+    const key = `${purpose}|${dkey}`;
+    out.push({ id: hash(key), key, purpose, title: `${best.label} (leads to another site)`.slice(0, 120), steps: [...best.src.steps, wait],
+      observed: [`Open ${pathOf(startUrl) === '/' ? 'the home page' : pathOf(startUrl)}`, ...clickWords(best.src.steps), `Find the “${best.label}” link${where}`, `Its address is ${dest}`.slice(0, 190)].slice(0, 8),
+      finalUrl: dest.slice(0, 2000), finalTitle: '',
+      external: { destination: dest.slice(0, 2000), label: best.label, foundIn: [...foundIn], occurrences: here,
+        verified: [`The “${best.label}” link is on the page${where}.`, `It points to ${dest}.`.slice(0, 290)],
+        unverified: [`What opens after the click. ${host} is a different site, so Avara does not open it.`, 'Whether a visitor can finish the task there.'] } });
+  }
+  return out;
+}
+
+/** Legal, policy and editorial pages: real pages, but never what a visitor came to do, so they rank last. */
+const LOW_VALUE = /\b(privacy|terms|conditions|cookies?|legal|polic(y|ies)|imprint|gdpr|licen[sc]e|blog|news|press|articles?|careers?|changelog)\b/i;
+
 /** Turns the pages the browser reached into journeys: one per distinct final page, the shortest path kept, and a journey that is only the first
- *  part of a longer one with the same purpose dropped. Most useful purposes first. */
-export function buildJourneys(pages: FoundPage[], startUrl: string): Journey[] {
+ *  part of a longer one with the same purpose dropped. Calls to action that lead to another site join them. Most useful purposes first; legal and blog pages last. */
+export function buildJourneys(pages: FoundPage[], startUrl: string, external: Journey[] = []): Journey[] {
   const byKey = new Map<string, FoundPage>();
   for (const p of pages) { const k = normKey(p.snapshot.url); const have = byKey.get(k); if (!have || p.steps.length < have.steps.length) byKey.set(k, p); }
   const rows = [...byKey.values()].map((p) => ({ p, purpose: purposeOf({ linkText: p.linkText, path: pathOf(p.snapshot.url), title: p.snapshot.title, h1: p.snapshot.h1 }) }));
   const prefixOf = (a: typeof rows[number], b: typeof rows[number]) => a !== b && a.purpose === b.purpose && b.p.steps.length > a.p.steps.length && a.p.steps.every((s, i) => JSON.stringify([s.action, (s as { selector?: string }).selector]) === JSON.stringify([b.p.steps[i].action, (b.p.steps[i] as { selector?: string }).selector]));
   const kept = rows.filter((r) => !rows.some((o) => prefixOf(r, o)));
   const rank: Record<JourneyPurpose, number> = { booking: 0, signup: 1, pricing: 2, contact: 3, login: 4, other: 5 };
-  kept.sort((a, b) => rank[a.purpose] - rank[b.purpose]);
-  return kept.slice(0, 12).map(({ p, purpose }): Journey => {
+  const lowValue = (r: typeof rows[number]) => r.purpose === 'other' && LOW_VALUE.test(`${r.p.linkText} ${pathOf(r.p.snapshot.url).replace(/[/_-]+/g, ' ')}`);
+  const ranked: { j: Journey; rank: number }[] = kept.map((r) => ({ r, ...{ } })).map(({ r }) => {
+    const { p, purpose } = r;
     const suggested = suggestSuccess(p.snapshot, p.from);
     const steps = p.steps.map((s, i) => ({ ...s, expect: i === p.steps.length - 1 ? suggested : s.expect })) as Step[];
     const key = `${purpose}|${normKey(p.snapshot.url)}`;
     const newH1 = p.snapshot.h1 && !pageSays(p.from, p.snapshot.h1) ? p.snapshot.h1 : '';   // a heading the page before the click already had does not name this journey
     const title = purpose === 'other' ? (newH1 || p.linkText.trim() || p.snapshot.title || pathOf(p.snapshot.url)).slice(0, 80) : ({ booking: 'Book a call or appointment', signup: 'Sign up', pricing: 'See pricing', contact: 'Contact', login: 'Open the sign-in page', other: '' })[purpose];
-    const observed = [`Open ${pathOf(startUrl) === '/' ? 'the home page' : pathOf(startUrl)}`, ...p.steps.map((s) => `Click ‘${(s.label ?? '').replace(/^Click ‘?|’$/g, '') || (s as { selector?: string }).selector}’`)];
-    return { id: hash(key), key, purpose, title, steps, observed: [...observed, `Land on ${pathOf(p.snapshot.url)}${newH1 ? ` (“${newH1.slice(0, 50)}”)` : ''}`], finalUrl: p.snapshot.url, finalTitle: p.snapshot.title };
+    const observed = [`Open ${pathOf(startUrl) === '/' ? 'the home page' : pathOf(startUrl)}`, ...clickWords(p.steps)];
+    const j: Journey = { id: hash(key), key, purpose, title, steps, observed: [...observed, `Land on ${pathOf(p.snapshot.url)}${newH1 ? ` (“${newH1.slice(0, 50)}”)` : ''}`], finalUrl: p.snapshot.url, finalTitle: p.snapshot.title };
+    return { j, rank: lowValue(r) ? 6 : rank[purpose] };
   });
+  for (const j of external) ranked.push({ j, rank: rank[j.purpose] });
+  return ranked.map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || a.i - b.i).slice(0, 12).map((x) => x.j);
 }
 
 /** The click path of a journey, for deciding whether a rediscovered journey differs from the saved one. */

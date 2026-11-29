@@ -4,7 +4,7 @@ import { chromium, type Page } from 'playwright';
 import { checkUrl } from '../../lib/net/guard.ts';
 import { startEgressProxy } from '../../scanner/egress-proxy.ts';
 import { DiscoveryResult, type Step } from '../contracts/index.ts';
-import { LIMITS, buildJourneys, normKey, selectorFor, skipReason, type FoundPage, type PageSnapshot, type RawLink } from './journeys.ts';
+import { LIMITS, buildJourneys, normKey, selectorFor, skipReason, type FoundPage, type PageSnapshot, type RawLink, type SourcePage, externalJourneys } from './journeys.ts';
 
 type Candidate = { selector: string; text: string; href: string };
 
@@ -14,7 +14,8 @@ async function readPage(page: Page): Promise<{ snapshot: PageSnapshot; links: Ra
     const vis = (e: Element) => { const r = (e as HTMLElement).getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
     const links = [...document.querySelectorAll('a[href]')].map((a) => {
       const el = a as HTMLAnchorElement; const id = el.id; const attr = el.getAttribute('href') ?? '';
-      return { text: (el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 60), href: el.href, attrHref: attr, id, testId: el.getAttribute('data-testid') ?? '', aria: el.getAttribute('aria-label') ?? '',
+      const place = (el.closest('footer,[role=contentinfo]') ? 'footer' : el.closest('header,nav,[role=banner]') ? 'header' : 'page') as 'header' | 'footer' | 'page';
+      return { place, text: (el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 60), href: el.href, attrHref: attr, id, testId: el.getAttribute('data-testid') ?? '', aria: el.getAttribute('aria-label') ?? '',
         targetBlank: el.target === '_blank', visible: vis(el), idCount: id ? document.querySelectorAll(`#${CSS.escape(id)}`).length : 0, hrefCount: document.querySelectorAll(`a[href="${attr.replace(/"/g, '\\"')}"]`).length };
     });
     const h1 = (document.querySelector('h1') as HTMLElement | null)?.innerText.replace(/\s+/g, ' ').trim().slice(0, 120) ?? '';
@@ -75,12 +76,15 @@ export async function discover(startUrl: string, o: { maxMs?: number } = {}): Pr
     }
 
     await open(startUrl); const start = await readPage(page); seen.add(normKey(start.snapshot.url));
+    // Every page the browser looked at, with the clicks that reach it: calls to action that lead to another site are read from these, not followed.
+    const sources: SourcePage[] = [{ url: start.snapshot.url, steps: [], links: start.links }];
     const first = await follow(start.links, [], 1, start.snapshot);   // everything one click from the start page
+    for (const f of first) sources.push({ url: f.page.snapshot.url, steps: f.page.steps, links: f.links });
     if (LIMITS.depth >= 2) for (const f of first) {      // then one more click from each of those pages
       if (timeUp() || found.length >= LIMITS.pages) break;
-      try { await replay(f.page.steps); await follow(f.links, f.page.steps, 2, f.page.snapshot); } catch { skip('could not be reopened'); }
+      try { await replay(f.page.steps); for (const g of await follow(f.links, f.page.steps, 2, f.page.snapshot)) sources.push({ url: g.page.snapshot.url, steps: g.page.steps, links: g.links }); } catch { skip('could not be reopened'); }
     }
-    const journeys = buildJourneys(found, startUrl);
+    const journeys = buildJourneys(found, startUrl, externalJourneys(sources, origin, startUrl));
     return DiscoveryResult.parse({ startUrl, ms: Date.now() - t0, pagesVisited: found.length + 1, journeys, skipped: [...skipped].map(([reason, count]) => ({ reason, count })), limits });
   } finally { await browser.close().catch(() => {}); await proxy.close().catch(() => {}); }
 }

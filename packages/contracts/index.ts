@@ -78,6 +78,10 @@ export const Journey = z.object({
   steps: z.array(Step).min(1).max(5),                  // click steps from the start page; the last step's `expect` is the suggested success condition
   observed: z.array(z.string().max(200)).max(8),       // the same steps in plain words
   finalUrl: z.string().max(2000), finalTitle: z.string().max(200),
+  // A primary call to action that leads to ANOTHER site. Avara never opens that site, so the journey checks the link on the source page (present, labelled, pointing
+  // where it did) and says plainly what it could not check.
+  external: z.object({ destination: z.string().max(2000), label: z.string().max(120), foundIn: z.array(z.string().max(20)).max(5), occurrences: z.number().int().min(1),
+    verified: z.array(z.string().max(300)).max(6), unverified: z.array(z.string().max(300)).max(6) }).optional(),
 });
 export type Journey = z.infer<typeof Journey>;
 export const DiscoveryResult = z.object({

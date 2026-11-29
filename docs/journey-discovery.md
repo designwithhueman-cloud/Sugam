@@ -27,3 +27,14 @@ Sites built as single-page apps change the address and the page a moment after a
 ## Corrected proposals
 
 When a saved journey was mis-paired or checked something that was already true, Avara offers a **corrected proposal** (`flow_proposals.kind = 'corrected'`) beside the approved flow. The approved version keeps running until the owner approves the correction as the next version; nothing is edited in place.
+
+## Calls to action that lead to another site
+
+Discovery follows same-origin links only and never opens another site. A primary call to action that leaves the site (a booking scheduler, a checkout, a sign-up app) is still found, from the pages the browser looked at:
+- **What counts:** a visible web link to another origin whose words (or destination path) say booking, sign-up, contact or pricing. Social, legal, mail and destructive links, hidden links, and links with no readable label do not. No provider or host names are used anywhere.
+- **One journey per destination.** The same destination linked from the header, the page and the footer (with different tracking parameters) is one journey; the label and destination are kept exactly as written on the page, and it says where it was found.
+- **What the saved flow does:** it opens the page where the link was found (clicking through same-site links if needed) and waits for a visible link to that destination, with that label. It never clicks the link and never requests the other site.
+- **What is verified, and what is not** (shown on the discovery card and in the flow's approval note): verified each run: the link is on the page with its label, and points to the expected destination. Not verified: what opens after the click, and whether a visitor can finish the task there.
+- **Ranking:** booking, sign-up, pricing and contact journeys first (external or not), then other pages, then legal, policy and blog pages last.
+
+Test: `test/journey-external.mjs`.

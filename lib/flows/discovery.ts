@@ -71,7 +71,7 @@ export async function acceptJourney(discoveryId: string, journeyId: string, user
   let success: Assertion[] | undefined;
   if (edits.success !== undefined) { const a = Assertion.array().min(1).max(10).safeParse(edits.success); if (!a.success) return fail(400, 'invalid_success', 'Success needs at least one condition, such as “the page says …”.'); success = a.data; }
   const name = typeof edits.name === 'string' && edits.name.trim() ? edits.name.trim().slice(0, 120) : j.title;
-  const created = await createFlow(d.projectId, userId, definitionFor(result.data, j, name, success), { journeyKey: j.key, note: 'Accepted from a discovered journey' });
+  const created = await createFlow(d.projectId, userId, definitionFor(result.data, j, name, success), { journeyKey: j.key, note: j.external ? `Checks that the link is on the page and points to ${j.external.destination}. The other site is not opened, so what happens after the click is not verified.`.slice(0, 480) : 'Accepted from a discovered journey' });
   return created.ok ? { ok: true, flowId: created.id } : created;
 }
 
