@@ -110,5 +110,14 @@ await run('passed', 1); await run('failed', 2);
 const j = await R.journeySummary(prj.id);
 check('a journey that failed after passing is "newly broken", and it is reported apart from any page score', j.length === 1 && j[0].status === 'failed' && j[0].newlyBroken === true);
 await run('failed', 3); check('failing again is still failing but no longer "newly" broken', (await R.journeySummary(prj.id))[0].newlyBroken === false);
+// ---- history ----
+const [ev] = await db.insert(schema.deploymentEvents).values({ projectId: prj.id, deploymentId: 'dep-42', publishedOrigin: 'https://site.example.com', previewOrigin: 'https://staging.example.com', skipped: [] }).returning();
+await db.insert(schema.flowComparisons).values({ flowId: fl.id, version: 1, status: 'done', verdict: 'preview_regression', detail: { headline: 'Preview regression', detail: 'Broke on the preview.', published: { failure: null, inconclusive: null }, preview: { failure: 'expected visible #cal; observed not visible', inconclusive: null } }, publishedOrigin: 'https://site.example.com', previewOrigin: 'https://staging.example.com', deploymentEventId: ev.id, finishedAt: new Date(Date.UTC(2026, 10, 3)) });
+const hist = await R.projectHistory(prj.id);
+const kinds = (k) => hist.filter((h) => h.kind === k);
+check('history has scans, journey runs and comparisons, newest first', kinds('scan').length >= 4 && kinds('journey').length === 3 && kinds('comparison').length === 1 && hist.every((h, i) => i === 0 || +hist[i - 1].at >= +h.at));
+check('a comparison triggered by a deployment names it, and keeps the preview’s failure', kinds('comparison')[0].deploymentId === 'dep-42' && /observed not visible/.test(kinds('comparison')[0].sides.preview) && kinds('comparison')[0].verdict === 'preview_regression');
+check('a scan entry carries the page score and a journey entry its own verdict: never one merged value', kinds('scan').every((h) => 'score' in h && !('verdict' in h)) && kinds('journey').every((h) => ['passed', 'failed', 'blocked', 'error', 'running'].includes(h.status)) && !hist.some((h) => h.kind === 'journey' && 'score' in h));
+check('a failed scan is in the history with its message', kinds('scan').some((h) => h.status === 'failed' && h.error === 'The page could not be opened.'));
 void s5; void prevFinding; void and; void sql;
 console.log(`${results.filter(Boolean).length} passed, ${results.filter((x) => !x).length} failed`); fs.rmSync(tmp, { recursive: true, force: true }); process.exit(results.every(Boolean) ? 0 : 1);

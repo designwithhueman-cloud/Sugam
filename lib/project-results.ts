@@ -5,9 +5,10 @@
 //   - "New" follows the same rule: a finding that is new only counts as new when the earlier scan could have found it.
 //   - The first completed scan of a page is a baseline: no change counts at all.
 //   - Page scores and journey verdicts are separate things and are never merged here.
-import { and, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { getDb, schema } from './db/index.ts';
 import { listRuns } from './flows/service.ts';
+import { strictScores } from './score-display.ts';
 
 /** The same page: host, path, no query or hash, no trailing slash, no leading www. */
 export function pageKey(u: string | null | undefined): string {
@@ -92,4 +93,30 @@ export async function scanStates(projectId: string) {
   const [lastDone] = await db.select({ at: schema.scans.completedAt }).from(schema.scans).where(and(eq(schema.scans.projectId, projectId), eq(schema.scans.status, 'completed'))).orderBy(desc(schema.scans.completedAt)).limit(1);
   const [failed] = await db.select().from(schema.scans).where(and(eq(schema.scans.projectId, projectId), eq(schema.scans.status, 'failed'))).orderBy(desc(schema.scans.createdAt)).limit(1);
   return { running: running ?? null, failed: failed && (!lastDone?.at || +(failed.completedAt ?? failed.createdAt) > +lastDone.at) ? failed : null };
+}
+
+export type HistoryEntry =
+  | { kind: 'scan'; id: string; at: Date; status: string; environment: string; page: string; score: number | null; findings: number | null; error: string | null }
+  | { kind: 'journey'; id: string; at: Date; flowId: string; flowName: string; status: string; version: number; error: string | null; result: unknown }
+  | { kind: 'comparison'; id: string; at: Date; flowId: string; flowName: string; status: string; verdict: string | null; headline: string | null; detail: string | null; sides: { published: string | null; preview: string | null }; deploymentId: string | null };
+
+/** Everything that happened to a project, newest first: scans, journey reruns and comparisons (manual or triggered by a deployment). A score and a journey verdict are separate entries. */
+export async function projectHistory(projectId: string, limit = 60): Promise<HistoryEntry[]> {
+  const db = await getDb(); const out: HistoryEntry[] = [];
+  const scans = await db.select().from(schema.scans).where(eq(schema.scans.projectId, projectId)).orderBy(desc(schema.scans.createdAt)).limit(limit);
+  const shown = await strictScores(scans.map((x) => ({ id: x.id, status: x.status })));   // the same score the overview shows, never a different number for the same scan
+  for (const s of scans) out.push({ kind: 'scan', id: s.id, at: s.completedAt ?? s.createdAt, status: s.status, environment: s.environment, page: pageKey(s.finalUrl || s.url) || s.url, score: shown[s.id]?.score ?? null, findings: s.summary?.confirmedIssues ?? null, error: s.error?.message ?? null });
+  const flows = await db.select({ id: schema.flows.id, name: schema.flows.name }).from(schema.flows).where(eq(schema.flows.projectId, projectId)); const name = new Map(flows.map((f) => [f.id, f.name]));
+  if (flows.length) {
+    const ids = flows.map((f) => f.id);
+    for (const r of await db.select().from(schema.flowRuns).where(and(inArray(schema.flowRuns.flowId, ids), isNull(schema.flowRuns.environment))).orderBy(desc(schema.flowRuns.startedAt)).limit(limit))
+      out.push({ kind: 'journey', id: r.id, at: r.finishedAt ?? r.startedAt, flowId: r.flowId, flowName: name.get(r.flowId) ?? 'Journey', status: r.status, version: r.version, error: r.error, result: r.result });
+    for (const c of await db.select().from(schema.flowComparisons).where(inArray(schema.flowComparisons.flowId, ids)).orderBy(desc(schema.flowComparisons.createdAt)).limit(limit)) {
+      let deploymentId: string | null = null; if (c.deploymentEventId) { const [e] = await db.select({ d: schema.deploymentEvents.deploymentId }).from(schema.deploymentEvents).where(eq(schema.deploymentEvents.id, c.deploymentEventId)); deploymentId = e?.d ?? null; }
+      const d = c.detail as { headline?: string; detail?: string; published?: { failure?: string | null; inconclusive?: string | null }; preview?: { failure?: string | null; inconclusive?: string | null } } | null;
+      out.push({ kind: 'comparison', id: c.id, at: c.finishedAt ?? c.createdAt, flowId: c.flowId, flowName: name.get(c.flowId) ?? 'Journey', status: c.status, verdict: c.verdict, headline: d?.headline ?? null, detail: d?.detail ?? null,
+        sides: { published: d?.published?.inconclusive ?? d?.published?.failure ?? null, preview: d?.preview?.inconclusive ?? d?.preview?.failure ?? null }, deploymentId });
+    }
+  }
+  return out.sort((a, b) => +b.at - +a.at).slice(0, limit);
 }

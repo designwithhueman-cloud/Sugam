@@ -35,12 +35,11 @@ export function Sidebar({ org, orgName, planName, workspaces, sites, user }: { o
   ];
   const project: Item[] = site ? [
     { href: `${pb}/ready`, label: 'Ready to launch?', icon: Rocket, on: path.startsWith(`${pb}/ready`), sub: true },
-    { href: pb, label: 'Project overview', icon: LayoutDashboard, on: path === pb, sub: true },
-    { href: `${pb}/reports`, label: 'Reports', icon: Table2, on: path.startsWith(`${pb}/reports`), sub: true },
-    { href: `${pb}/scanner`, label: 'Scanner', icon: ScanSearch, on: path.startsWith(`${pb}/scanner`), sub: true },
-    { href: `${pb}/flows`, label: 'Flows', icon: Workflow, on: path.startsWith(`${pb}/flows`), sub: true },
-    { href: `${pb}/launch-check`, label: 'Launch check', icon: ShieldCheck, on: path.startsWith(`${pb}/launch-check`), sub: true },
-    { href: `${pb}/compare`, label: 'Before and after', icon: GitCompare, on: path.startsWith(`${pb}/compare`), sub: true },
+    { href: pb, label: 'Overview', icon: LayoutDashboard, on: path === pb, sub: true },
+    { href: `${pb}/page-security`, label: 'Page & security', icon: ShieldCheck, on: ['/page-security', '/reports', '/launch-check'].some((x) => path.startsWith(pb + x)), sub: true },
+    { href: `${pb}/flows`, label: 'Journeys', icon: Workflow, on: path.startsWith(`${pb}/flows`), sub: true },
+    { href: `${pb}/history`, label: 'History', icon: GitCompare, on: path.startsWith(`${pb}/history`) || path.startsWith(`${pb}/compare`), sub: true },
+    { href: `${pb}/scanner`, label: 'Run a scan', icon: ScanSearch, on: path.startsWith(`${pb}/scanner`), sub: true },
   ] : [];
   const shared: Item = { href: `${root}/shared`, label: 'Shared reports', icon: BarChart3, on: path.startsWith(`${root}/shared`) };
   const personal: Item = { href: `${root}/quick-scans`, label: 'Quick scans', icon: Lock, on: path.startsWith(`${root}/quick-scans`) };

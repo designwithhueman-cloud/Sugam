@@ -23,6 +23,7 @@ import { ScreenshotCrop } from '@/components/report/ScreenshotCrop.tsx';
 import { LEVELS } from '@/lib/levels.ts';
 import { cn } from '@/lib/utils.ts';
 import { ScanProgress } from '@/components/ScanProgress.tsx';
+import { ProjectTabs } from '@/components/dashboard/ProjectTabs.tsx';
 import { ChangesPanel } from '@/components/dashboard/ChangesPanel.tsx';
 import { projectChanges, journeySummary, scanStates } from '@/lib/project-results.ts';
 import { pageLabel } from '@/lib/overview.ts';
@@ -65,6 +66,7 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
         </div>
       </PageHead>
 
+      <ProjectTabs base={base} active="overview" />
       <div className="mb-6"><ReadinessBanner r={readiness} compact href={`${base}/ready`} /></div>
 
       {states.running && (

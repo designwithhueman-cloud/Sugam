@@ -1,6 +1,6 @@
 # Deploying Avara on one server
 
-This puts Avara on a single rented server (a VPS) with three parts: the app with its scanner, a Postgres database, and Caddy for HTTPS. It costs about $6–12 a month. Everything you need is in `deploy/`.
+This puts Avara on a single rented server (a VPS) with four parts: the app with its scanner, an isolated browser worker for saved journeys, a Postgres database, and Caddy for HTTPS. It costs about $6–12 a month. Everything you need is in `deploy/`.
 
 What you need first:
 - **A server.** Hetzner Cloud with 4 GB RAM is enough (8 GB gives room to grow). Ubuntu 24.04, in a region near your users.
@@ -42,7 +42,7 @@ git clone <your repository URL> /opt/avara && cd /opt/avara
 cp deploy/production.env.example deploy/production.env && chmod 600 deploy/production.env
 ```
 
-Generate the two secrets and paste them into `deploy/production.env` as `POSTGRES_PASSWORD` and `SUGAM_SECRET`:
+Generate three secrets and paste them into `deploy/production.env` as `POSTGRES_PASSWORD`, `SUGAM_SECRET` and `WORKER_TOKEN` (the worker refuses to start with a token shorter than 16 characters):
 
 ```bash
 openssl rand -hex 32
@@ -66,6 +66,15 @@ The first build takes 5–10 minutes. The database tables are created automatica
 ```bash
 docker compose -f deploy/docker-compose.yml --env-file deploy/production.env logs -f app
 ```
+
+### The browser worker (needed for journeys)
+
+Page scans run inside the app. **Saved journeys, journey discovery and preview-vs-published comparisons run on a separate worker container** (`worker` in `deploy/docker-compose.yml`), so a site under test never shares a process, a filesystem or a secret with the app. Without it those features answer "the worker is not configured" and everything else still works.
+
+- The app reaches it at `WORKER_URL=http://worker:8080` with the shared `WORKER_TOKEN`, both set by the compose file. You do not open any port: the worker has **no published port**, only Caddy does (80 and 443).
+- It runs read-only, as an unprivileged user, with all Linux capabilities dropped, 1 GB of memory, 1 CPU and 256 processes, and refuses private and internal addresses.
+- It runs one job at a time. A second journey run or comparison at the same moment is refused politely ("the worker is busy") and tries again.
+- Checked on this machine: `docker compose config` is valid, and the worker service builds, starts healthy, answers `/health`, refuses a request without the token (401) and does not publish a port. **The whole stack on a real server with a domain and HTTPS has not been run yet.** The first run on the server is the first full test of it.
 
 ## 5. Check that it works
 

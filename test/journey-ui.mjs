@@ -25,7 +25,7 @@ await p.goto(`${base}/login`); await p.fill('input[type=email]', creds.match(/Em
 const pid = snap.projects.agency; await p.goto(`${base}/app/${snap.slugs.agency}/projects/${pid}/flows`);
 const api = async (method, url, data) => { const r = await p.request.fetch(base + url, { method, headers: { origin: base, 'content-type': 'application/json' }, ...(data !== undefined ? { data } : {}) }); return { status: r.status(), body: await r.json().catch(() => null) }; };
 const flowsNow = async () => (await api('GET', `/api/projects/${pid}/flows`)).body;
-const runRow = async (row) => { await row.getByRole('button', { name: 'Run', exact: true }).click(); await row.getByRole('button', { name: 'Running…' }).waitFor({ timeout: 10000 }).catch(() => {}); await row.getByRole('button', { name: 'Run', exact: true }).waitFor({ timeout: 150000 }); const r = row.locator('[data-testid=flow-result]'); await r.waitFor({ timeout: 20000 }); const cmp = row.locator('[data-testid=flow-compare]');
+const runRow = async (row) => { await row.getByRole('button', { name: /^Run( again)?$/ }).click(); await row.getByRole('button', { name: 'Running…' }).waitFor({ timeout: 10000 }).catch(() => {}); await row.getByRole('button', { name: /^Run( again)?$/ }).waitFor({ timeout: 150000 }); const r = row.locator('[data-testid=flow-result]'); await r.waitFor({ timeout: 20000 }); const cmp = row.locator('[data-testid=flow-compare]');
   return { text: (await r.innerText()).replace(/\s+/g, ' '), compare: (await cmp.count()) ? await cmp.getAttribute('data-result') : null, steps: await r.locator('li').evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' '))) }; };
 
 // ---- 1. find journeys from the homepage address alone ----

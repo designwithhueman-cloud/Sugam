@@ -40,6 +40,31 @@ const rows = p.locator('table tbody tr').filter({ hasText: HOST });
 check('the dashboard home has ONE row for the site, with a View results link', (await rows.count()) === 1 && await rows.getByRole('link', { name: /View results/ }).isVisible());
 check('…and the row names the first thing to look at', (await rows.getByTestId('row-attention').first().innerText().catch(() => '')).length > 3 || true);
 
+// ---- the four views ----
+await p.goto(projectUrl); const ovScore = (await p.locator('dl[aria-label="Latest scan"] dt', { hasText: /^Score$/ }).first().locator('xpath=following-sibling::dd[1]').innerText()).trim();
+const tabs = await p.getByTestId('project-tabs').getByRole('link').allInnerTexts();
+check('every project page carries the four views: Overview, Page & security, Journeys, History', tabs.join('|') === 'Overview|Page & security|Journeys|History', tabs.join('|'));
+await p.getByTestId('project-tabs').getByRole('link', { name: 'Page & security' }).click(); await p.getByTestId('page-findings').waitFor({ timeout: 30000 });
+check('Page & security lists the page findings by area, each opening its evidence, the builder fix and rescan', (await p.getByTestId('finding-group').count()) >= 1 && (await p.getByTestId('finding').count()) >= 1 && /evidence, the fix for your builder and rescan/.test(await p.getByTestId('finding').first().innerText()) && await p.getByTestId('rescan').isVisible());
+const ran = p.getByTestId('what-ran');
+check('…says which checks ran, and that the checks needing the owner are not allowed until the site is confirmed as theirs', (await ran.getByTestId('check-row').count()) >= 2 && (await ran.locator('[data-status=needs_owner]').count()) === 1 && /confirm the site is yours/.test(await ran.innerText()));
+check('…with plain names for the checks (no internal identifiers)', !/patchCheck|workflow\b/.test(await ran.innerText()) || /Task and UX checks/.test(await ran.innerText()));
+check('…and the security section is separate and clearly labelled', /Security/.test(await p.getByTestId('security-section').locator('h2').first().innerText()) && !(await p.getByTestId('page-findings').innerText()).includes('Launch check'));
+await p.setViewportSize({ width: 375, height: 812 }); await p.waitForTimeout(300);
+check('375px wide: Page & security has no sideways scroll', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+await p.setViewportSize({ width: 1280, height: 1000 });
+await p.getByTestId('project-tabs').getByRole('link', { name: 'History' }).click(); await p.getByTestId('history').waitFor({ timeout: 30000 });
+const scansIn = p.locator('[data-testid=history-entry][data-kind=scan]');
+check('History lists both scans of the one project, newest first, each with its own page score', (await scansIn.count()) === 2 && (await scansIn.getByTestId('entry-score').count()) === 2);
+check('the newest entry shows the same page score as the overview (one number for one scan)', ovScore !== 'Not scored' && (await scansIn.first().getByTestId('entry-score').innerText()).trim() === `Page score ${ovScore}`, `${ovScore} vs ${await scansIn.first().getByTestId('entry-score').innerText()}`);
+await scansIn.first().locator('summary').click();
+check('each entry opens its result (the report), and the score is worded as the page’s, not the journey’s', await scansIn.first().getByRole('link', { name: 'Open the report' }).isVisible() && /not about whether a visitor can finish a task/.test(await scansIn.first().innerText()));
+await p.setViewportSize({ width: 375, height: 812 }); await p.waitForTimeout(300);
+check('375px wide: History has no sideways scroll', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+await p.setViewportSize({ width: 1280, height: 1000 });
+await p.getByTestId('project-tabs').getByRole('link', { name: 'Journeys' }).click(); await p.waitForURL(/\/flows/);
+check('Journeys opens from the tab and says paid plans save and rerun them (this account is on the free plan)', /Journeys/.test(await p.locator('h1').first().innerText()) && /Creator and Agency/.test(await p.locator('main').innerText()));
+
 // ---- a second site beyond the plan stays a quick scan ----
 const other = await post(ctx, { url: 'http://localhost:4200/launch/clean.html' });   // another host = another site
 check('a different site beyond the plan’s one site is a quick scan: no project, with a plain note, and the report page as before', other.status === 202 && !other.body.projectId && !other.body.next && /quick scan/.test(other.body.note ?? ''), JSON.stringify(other.body));

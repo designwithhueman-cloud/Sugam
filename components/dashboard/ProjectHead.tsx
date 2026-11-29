@@ -3,6 +3,7 @@
 import { eq } from 'drizzle-orm';
 import { getDb, schema } from '@/lib/db/index.ts';
 import { PageHead } from './PageHead.tsx';
+import { ProjectTabs, TAB_OF } from './ProjectTabs.tsx';
 
 export const projectMain = 'mx-auto w-full max-w-[76rem] px-4 pb-16 pt-5 sm:px-6 lg:px-10 lg:pt-8';
 
@@ -13,5 +14,5 @@ export async function ProjectHead({ org, project, current, title, sub, children 
     db.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, project.clientId)),
   ]);
   const root = `/app/${org}`;
-  return <PageHead crumbs={[{ label: o?.name ?? 'Workspace', href: root }, { label: 'Client projects', href: `${root}/projects` }, ...(c ? [{ label: c.name }] : []), { label: project.name, href: `${root}/projects/${project.id}` }]} current={current} title={title ?? current} sub={sub}>{children}</PageHead>;
+  return <><PageHead crumbs={[{ label: o?.name ?? 'Workspace', href: root }, { label: 'Client projects', href: `${root}/projects` }, ...(c ? [{ label: c.name }] : []), { label: project.name, href: `${root}/projects/${project.id}` }]} current={current} title={title ?? current} sub={sub}>{children}</PageHead><ProjectTabs base={`${root}/projects/${project.id}`} active={TAB_OF[current] ?? 'overview'} /></>;
 }

@@ -97,3 +97,6 @@ export function buildJourneys(pages: FoundPage[], startUrl: string): Journey[] {
 
 /** The click path of a journey, for deciding whether a rediscovered journey differs from the saved one. */
 export const pathSignature = (steps: { action: string; selector?: string }[]) => steps.map((s) => `${s.action}:${s.selector ?? ''}`).join('>');
+
+/** What counts as success, in words: the expectations on the last step of a saved flow. */
+export const successOf = (def: { steps?: { expect?: Assertion[] }[] } | null | undefined): string[] => (def?.steps?.[def.steps.length - 1]?.expect ?? []).map((a) => describeAssertion(a));
