@@ -115,7 +115,7 @@ export async function decideProposal(proposalId: string, userId: string, decisio
   if (!/^[0-9a-f-]{36}$/i.test(proposalId)) return fail(404, 'not_found', 'Proposal not found.');
   const db = await getDb(); const [p] = await db.select().from(schema.flowProposals).where(eq(schema.flowProposals.id, proposalId)); if (!p || p.status !== 'pending') return fail(404, 'not_found', 'Proposal not found.');
   if (decision === 'accept') {
-    if (p.kind !== 'changed' || !p.proposed) return fail(400, 'nothing_to_apply', 'There is nothing to apply. Dismiss this, or delete the flow if the journey is gone.');
+    if (!['changed', 'corrected'].includes(p.kind) || !p.proposed) return fail(400, 'nothing_to_apply', 'There is nothing to apply. Dismiss this, or delete the flow if the journey is gone.');
     const f = await getFlow(p.flowId); if (!f) return fail(404, 'not_found', 'Flow not found.');
     if (f.version !== p.baseVersion) return fail(409, 'stale_proposal', `This change was found for version ${p.baseVersion}, and the flow is now version ${f.version}. Look again to get a fresh one.`);
   }

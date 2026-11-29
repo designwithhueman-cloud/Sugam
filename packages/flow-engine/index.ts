@@ -15,6 +15,7 @@ import { FlowRun, type Assertion, type AssertionResult, type Flow, type Step, ty
 export type StepDecision = { allow: true } | { allow: false; reason: string };
 export type RunOptions = { policy?: Omit<PolicyOptions, 'startUrl'>; beforeStep?: (step: Step, page: Page) => Promise<StepDecision> | StepDecision; stepTimeoutMs?: number; maxMs?: number;
   screenshotDir?: string;   // when set, a PNG is saved after every step that ran
+  assertWaitMs?: number;    // how long an expectation that is not yet true is re-checked after a step (default 3000); 0 checks once
   testLogin?: boolean;      // fixture runs only: allows password fields and form submits. Refused unless the start page is on this computer
 };   // maxMs: budget for the steps, checked between steps
 
@@ -31,6 +32,15 @@ async function check(page: Page, a: Assertion): Promise<AssertionResult> {
     if (a.type === 'url_contains') { const u = page.url(); return { assertion: a, passed: u.includes(a.value), observed: u.slice(0, 200) }; }
     const t = await page.title(); return { assertion: a, passed: t.toLowerCase().includes(a.value.toLowerCase()), observed: t.slice(0, 200) };
   } catch (e) { return { assertion: a, passed: false, observed: `could not read: ${(e as Error).message.split('\n')[0].slice(0, 120)}` }; }
+}
+
+/** Sites built as single-page apps (Framer, React, Next) change the address and the page a moment AFTER a click. An expectation that is not true yet
+ *  is checked again for a short time before it counts as failed, so a slow transition is not reported as a broken journey. A condition that never
+ *  becomes true still fails, with what was observed at the end. */
+async function settled(page: Page, a: Assertion, ms: number): Promise<AssertionResult> {
+  const t0 = Date.now(); let r = await check(page, a);
+  while (!r.passed && Date.now() - t0 < ms) { await page.waitForTimeout(150); r = await check(page, a); }
+  return r;
 }
 
 async function perform(page: Page, s: Step, timeout: number, testLogin: boolean): Promise<void> {
@@ -79,7 +89,7 @@ export async function runFlow(flow: Flow, opts: RunOptions = {}): Promise<FlowRu
         if (e instanceof BlockedStep) { rec('blocked', e.message); stopped = 'blocked'; } else { rec('failed', (e as Error).message.split('\n')[0].replace(/^locator\.\w+: /, '').slice(0, 300)); stopped = 'failed'; }
         continue;
       }
-      const results: AssertionResult[] = []; for (const a of s.expect) results.push(await check(page, a));
+      const results: AssertionResult[] = []; for (const a of s.expect) results.push(await settled(page, a, opts.assertWaitMs ?? 3000));
       const bad = results.find((r) => !r.passed);
       if (bad) { rec('failed', `Expected ${bad.assertion.type.replace('_', ' ')} was not true: ${bad.observed}`, results); stopped = 'failed'; } else rec('passed', null, results);
     }

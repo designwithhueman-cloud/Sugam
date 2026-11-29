@@ -510,7 +510,7 @@ export const flowProposals = pgTable('flow_proposals', {
   id: uuid('id').primaryKey().defaultRandom(),
   flowId: uuid('flow_id').notNull().references(() => flows.id, { onDelete: 'cascade' }),
   discoveryId: uuid('discovery_id').references(() => flowDiscoveries.id, { onDelete: 'set null' }),
-  kind: text('kind').notNull(),                          // changed | missing
+  kind: text('kind').notNull(),                          // changed | missing | corrected (the saved journey was mis-paired or mis-checked; the site did not change)
   baseVersion: integer('base_version').notNull().default(1),   // the flow version this was proposed against; a proposal for an older version cannot be applied
   proposed: jsonb('proposed').$type<Record<string, unknown>>(),   // the new definition, for `changed`
   reason: text('reason').notNull(),

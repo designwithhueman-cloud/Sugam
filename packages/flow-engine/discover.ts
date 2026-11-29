@@ -19,13 +19,14 @@ async function readPage(page: Page): Promise<{ snapshot: PageSnapshot; links: Ra
     });
     const h1 = (document.querySelector('h1') as HTMLElement | null)?.innerText.replace(/\s+/g, ' ').trim().slice(0, 120) ?? '';
     const KEY = /(calendar|booking|schedule|slots?|pricing|checkout|signup|sign-up|register|contact|form|table)/i;
-    let key: { selector: string; label: string } | null = null;
+    const keys: { selector: string; label: string }[] = [];   // every key element visible now, so a later page can be told apart from this one
     for (const el of document.querySelectorAll('[role=grid],[role=dialog],form,[id],[data-testid]')) {
       if (!vis(el)) continue; const id = el.id, tid = el.getAttribute('data-testid') ?? '';
-      if (id && KEY.test(id) && document.querySelectorAll(`#${CSS.escape(id)}`).length === 1) { key = { selector: `#${id}`, label: id }; break; }
-      if (tid && KEY.test(tid)) { key = { selector: `[data-testid="${tid}"]`, label: tid }; break; }
+      if (id && KEY.test(id) && document.querySelectorAll(`#${CSS.escape(id)}`).length === 1) keys.push({ selector: `#${id}`, label: id });
+      else if (tid && KEY.test(tid)) keys.push({ selector: `[data-testid="${tid}"]`, label: tid });
     }
-    return { snapshot: { url: location.href, title: document.title.slice(0, 200), h1, keyElement: key }, links };
+    const text = document.body.innerText.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 40000);
+    return { snapshot: { url: location.href, title: document.title.slice(0, 200), h1, keyElement: keys[0] ?? null, text, keys: keys.map((k) => k.selector) }, links };
   });
 }
 
@@ -46,7 +47,7 @@ export async function discover(startUrl: string, o: { maxMs?: number } = {}): Pr
     const step = (c: Candidate, i: number, depth: number): Step => ({ id: `step-${depth}-${i}`, action: 'click', selector: c.selector, label: c.text.slice(0, 100) || c.href, expect: [] }) as Step;
 
     /** Follows each allowed link on the current page once, records where it led, and goes back to `back`. */
-    async function follow(links: RawLink[], prefix: Step[], depth: number): Promise<{ page: FoundPage; links: RawLink[] }[]> {
+    async function follow(links: RawLink[], prefix: Step[], depth: number, from: PageSnapshot): Promise<{ page: FoundPage; links: RawLink[] }[]> {
       const out: { page: FoundPage; links: RawLink[] }[] = []; const here = new Set<string>(); let n = 0;
       for (const l of links) {
         if (timeUp()) { if (!limits.includes('time limit')) limits.push('time limit'); break; }
@@ -58,12 +59,14 @@ export async function discover(startUrl: string, o: { maxMs?: number } = {}): Pr
         const c: Candidate = { selector: sel, text: l.text, href: l.href };
         try {
           const before = page.url(); await page.locator(sel).first().click({ timeout: LIMITS.navMs });
-          await page.waitForLoadState('load', { timeout: LIMITS.navMs }).catch(() => {}); await page.waitForTimeout(150);
+          await page.waitForLoadState('load', { timeout: LIMITS.navMs }).catch(() => {});
+          await page.waitForURL((u) => u.href !== before, { timeout: 1200 }).catch(() => {});   // a single-page app changes the address a moment after the click
+          await page.waitForTimeout(150);
           if (new URL(page.url()).origin !== origin) { skip('leaves the site'); await replay(prefix); continue; }
           if (page.url() === before) { skip('did not go anywhere'); continue; }
           if (mainStatus >= 400) { skip(`page answered ${mainStatus}`); await replay(prefix); continue; }
           const read = await readPage(page); seen.add(normKey(read.snapshot.url)); seen.add(key);
-          const steps = [...prefix, step(c, n, depth)]; const fp: FoundPage = { snapshot: read.snapshot, linkText: l.text, steps, depth };
+          const steps = [...prefix, step(c, n, depth)]; const fp: FoundPage = { snapshot: read.snapshot, from, linkText: l.text, steps, depth };
           found.push(fp); out.push({ page: fp, links: read.links });
           await replay(prefix);
         } catch { skip('could not be opened'); try { await replay(prefix); } catch { /* start page itself is gone */ } }
@@ -72,10 +75,10 @@ export async function discover(startUrl: string, o: { maxMs?: number } = {}): Pr
     }
 
     await open(startUrl); const start = await readPage(page); seen.add(normKey(start.snapshot.url));
-    const first = await follow(start.links, [], 1);   // everything one click from the start page
+    const first = await follow(start.links, [], 1, start.snapshot);   // everything one click from the start page
     if (LIMITS.depth >= 2) for (const f of first) {      // then one more click from each of those pages
       if (timeUp() || found.length >= LIMITS.pages) break;
-      try { await replay(f.page.steps); await follow(f.links, f.page.steps, 2); } catch { skip('could not be reopened'); }
+      try { await replay(f.page.steps); await follow(f.links, f.page.steps, 2, f.page.snapshot); } catch { skip('could not be reopened'); }
     }
     const journeys = buildJourneys(found, startUrl);
     return DiscoveryResult.parse({ startUrl, ms: Date.now() - t0, pagesVisited: found.length + 1, journeys, skipped: [...skipped].map(([reason, count]) => ({ reason, count })), limits });

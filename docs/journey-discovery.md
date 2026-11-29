@@ -13,3 +13,17 @@ From one address (the project's live or staging address), Avara finds candidate 
 - **Not covered:** journeys behind a sign-in or a form, journeys that need a button click, and sites that build their links only after user input.
 
 API: `POST/GET /api/projects/:id/discoveries`, `GET /api/discoveries/:id`, `POST /api/discoveries/:id/accept`, `GET/POST /api/flows/:id/versions`, `POST /api/proposals/:id`.
+
+## Where a suggested success condition comes from
+
+A success condition is only suggested when the click itself produced it: the address changed to the destination's, the destination has a heading, title or key element that the page **before** the click did not already show. A heading, footer section or title shared by the whole site (“Hey, I’m Mukul”, `#contact-1`) is true before and after, so it proves nothing and is never offered. The worker reads the visible words and key elements of the page before each click for exactly this comparison (`packages/flow-engine/discover.ts`, `suggestSuccess` and `holds` in `journeys.ts`).
+
+A journey’s purpose comes from a short call to action (“Book a call”, “Contact”, “Support”) or the destination’s address, not from a long descriptive card title: “Gamifying Self-Service to Reduce Support Volume” is about support volume, it is not a contact link. A journey whose purpose is `other` is named after the link’s own words.
+
+## Replaying single-page sites
+
+Sites built as single-page apps change the address and the page a moment after a click. After a step, an expectation that is not yet true is checked again for up to 3 seconds (`assertWaitMs`) before it counts as failed, and discovery waits up to 1.2 seconds for the address to change. A condition that never becomes true still fails, with what was observed at the end. Test: `test/journey-evidence.mjs`.
+
+## Corrected proposals
+
+When a saved journey was mis-paired or checked something that was already true, Avara offers a **corrected proposal** (`flow_proposals.kind = 'corrected'`) beside the approved flow. The approved version keeps running until the owner approves the correction as the next version; nothing is edited in place.
