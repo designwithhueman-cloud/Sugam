@@ -11,7 +11,8 @@
     "db:generate": "node node_modules/drizzle-kit/bin.cjs generate",
     "test:all": "node scripts/test-all.mjs",
     "test:list": "node scripts/test-all.mjs --list",
-    "batch": "node --experimental-strip-types scripts/batch.ts"
+    "batch": "node --experimental-strip-types scripts/batch.ts",
+    "reliability": "node --experimental-strip-types scripts/reliability.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
