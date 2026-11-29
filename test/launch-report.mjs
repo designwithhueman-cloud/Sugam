@@ -62,8 +62,12 @@ const csv = await (await paid.ctx.request.get(`${base}/api/scans/${idA}/export?f
 check('export: the summary CSV carries the same page score and nine rows', new RegExp(`^Page,scored,${N},`, 'm').test(csv) && csv.trim().split('\n').length === 11, csv.split('\n')[1]);
 const sarif = await (await paid.ctx.request.get(`${base}/api/scans/${idA}/export?format=sarif`)).json();
 check('export: SARIF carries the same page summary', sarif.runs[0].properties.avaraPageSummary?.score === N && JSON.stringify(strip(sarif.runs[0].properties.avaraPageSummary)) === JSON.stringify(strip(ps)));
-await paid.page.goto(`${base}/app/${paid.slug}/quick-scans`); const qs = await paid.page.locator('main').innerText();
-check('dashboard: the quick-scans list shows the same score for this scan', new RegExp(`\\b${N}\\b`).test(qs), qs.match(/.{0,40}A11Y-001-fail.{0,60}/)?.[0] ?? '');
+// A signed-in scan of a site joins that site's project (so its history and "what changed" stay in one place); it is no longer a loose quick scan.
+// The dashboard surface that shows its score is the project's History.
+await paid.page.goto(`${base}/app/${paid.slug}`); const row = paid.page.locator('table tbody tr').filter({ hasText: '127.0.0.1:4200' }).first();
+const hrefP = await row.getByRole('link', { name: /View results|Run first scan/ }).getAttribute('href');
+await paid.page.goto(`${base}${hrefP.replace(/\/$/, '')}/history`); const hist = await paid.page.locator('main').innerText();
+check('dashboard: the project history shows the same page score for this scan', new RegExp(`Page score ${N}\\b`).test(hist), hist.match(/.{0,40}Page score.{0,40}/)?.[0] ?? '');
 
 // ---- Free/Paid parity ----
 const idF = await start(free.ctx, F + 'admission/A11Y-001-fail.html'); const Fj = await done(free.ctx, idF);
