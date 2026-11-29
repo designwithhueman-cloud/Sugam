@@ -10,7 +10,7 @@ export type CheckView = {
   id: string; scanId: string; status: string; reason: string | null; message: string | null; busyRetries: number; verdict: string | null; verified: string[]; untested: string[];
   journey: { id: string; title: string; purpose: string; observed: string[]; external: { label: string; destination: string; foundIn: string[]; occurrences: number } | null } | null;
   candidates: { id: string; title: string; purpose: string; external: boolean }[]; skippedLinks: { skipped: { reason: string; count: number }[]; limits: string[] } | null;
-  expected: string[]; observed: string | null; failedStep: string | null; steps: unknown[]; savedFlow: { id: string; name: string } | null;
+  expected: string[]; observed: string | null; failedStep: string | null; steps: unknown[]; savedFlow: { id: string; name: string } | null; watch?: { status: string; nextCheckAt: string | Date | null; lastOutcome: string | null } | null;
 };
 const VERDICT: Record<string, { label: string; cls: string }> = {
   works: { label: 'Works', cls: 'bg-[#dcf3e7] text-[#174a32]' }, broken: { label: 'Broken', cls: 'bg-[#fde7e1] text-[#7a1f0b]' },
@@ -56,7 +56,7 @@ export function AutoJourney({ scanId, base, initial, detail = false }: { scanId:
           <div data-testid="aj-untested"><h3 className="text-sm font-semibold text-ink">What is not tested</h3><ul className="mt-1 list-disc pl-5 text-[15px] text-pine-700">{c.untested.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          {c.savedFlow ? <p data-testid="aj-watching" className="text-[15px] font-semibold text-ink">Watching as “{c.savedFlow.name}”. <Link href={`${base}/flows`} className="underline underline-offset-4">Connect a deployment</Link> to check it on every release.</p>
+          {c.savedFlow ? <p data-testid="aj-watching" className="text-[15px] font-semibold text-ink">Watching as “{c.savedFlow.name}”{c.watch?.status === 'paused' ? ' (paused)' : c.watch?.nextCheckAt ? `. Next check ${new Date(c.watch.nextCheckAt).toLocaleString()}` : ''}. <Link href={`${base}/flows`} className="underline underline-offset-4">Connect a deployment</Link> to check it on every release.</p>
             : <button type="button" disabled={busy} onClick={watch} data-testid="aj-watch" className="inline-flex min-h-11 items-center rounded-full bg-ink px-5 text-[15px] font-semibold text-white hover:bg-neutral-800 disabled:opacity-70">{busy ? 'Saving…' : 'Watch this journey'}</button>}
           {!detail && <Link href={`${base}/flows`} className="inline-flex min-h-11 items-center text-[15px] font-semibold text-ink underline underline-offset-4">Details in Journeys</Link>}
         </div>

@@ -43,3 +43,14 @@ All of these, or it fails:
 - Harmless changes are cosmetic and one slow response (2 s). Animated content, A/B tests, rate limits and intermittent errors are not simulated.
 - 20 healthy releases bound the false-alarm rate loosely: zero in 20 is consistent with a true rate up to about 14% (95% bound). It is a gate against obvious unreliability, not a measurement of the rate.
 - Customer alerts stay off until the gate passes on the build being shipped, and until real-site behaviour has been looked at.
+
+## Alerts (M2)
+
+The gate now also runs the **incident engine** with a local alert receiver (the one channel), on the same comparisons. Pass also requires:
+- **no alert during the 20 healthy releases** (a false alert); the checkpoints at healthy release 10 and 20 print the counts;
+- **exactly one failure alert per incident and one recovery alert per recovered incident**, none received twice;
+- after the planted phase, **one more healthy release recovers every open incident**, so no incident is left open;
+- the **inconclusive runs are listed one by one** in `report.md`, with the reason the comparison recorded, and a healthy release that is inconclusive fails the gate;
+- every planted break is detected on all three reruns (as before).
+
+`report.md` keeps fixture evidence, real-release evidence ("none: no real deployment has been run") and alert delivery in separate sections; the full-suite counts are reported on the commit the gate ran on.

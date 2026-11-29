@@ -70,9 +70,12 @@ const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ?
 export const resultsCsv = (rs: RunRecord[]) => ['case,kind,label,repeat,of,expected,actual,match,comparison_id,ms', ...rs.map((r) => [r.caseId, r.kind, r.label, r.repeat, r.of, r.expected, r.actual, r.actual === r.expected, r.comparisonId ?? '', r.ms ?? ''].map(q).join(','))].join('\n') + '\n';
 export const mismatchesCsv = (ms: Mismatch[]) => ['case,kind,repeat,expected,actual,reason,comparison_id', ...ms.map((m) => [m.caseId, m.kind, m.repeat, m.expected, m.actual, m.reason, m.comparisonId ?? ''].map(q).join(','))].join('\n') + '\n';
 
-export function reportMarkdown(rep: Report, meta: { runId: string; startedAt: string; minutes: number }): string {
+export type Extras = { pass: boolean; alertFailures: string[];
+  alerts: { healthyPhaseAlerts: number; failureAlerts: number; recoveryAlerts: number; duplicates: number; incidentsOpened: number; recovered: number; stillOpen: number; deliveries: number; attempts: number };
+  inconclusiveRuns: { caseId: string; repeat: number; expected: string; comparisonId: string; reason: string }[] };
+export function reportMarkdown(rep: Report, meta: { runId: string; startedAt: string; minutes: number }, extras?: Extras): string {
   const L: string[] = []; const c = rep.counts;
-  L.push(`# Reliability gate: ${rep.pass ? 'PASS' : 'FAIL'}`, '', `Run ${meta.runId}, started ${meta.startedAt}, ${meta.minutes.toFixed(1)} minutes. Fixture sites only, a disposable database, no real site touched.`, '');
+  L.push(`# Reliability gate: ${(extras ? extras.pass : rep.pass) ? 'PASS' : 'FAIL'}`, '', `Run ${meta.runId}, started ${meta.startedAt}, ${meta.minutes.toFixed(1)} minutes. Fixture sites only, a disposable database, no real site touched.`, '');
   L.push(`Runs: ${rep.total} (healthy ${rep.byKind.healthy}, planted ${rep.byKind.planted}, unavailable/blocked ${rep.byKind.inconclusive}, existing failure ${rep.byKind.existing}).`, '');
   if (rep.failures.length) L.push('## Why it failed', '', ...rep.failures.map((f) => `- ${f}`), '');
   L.push('## Expected vs actual (runs)', '', '| expected \\ actual | ' + ['passed_both', 'preview_regression', 'existing_failure_both', 'failed_differently', 'passing_on_preview', 'inconclusive', 'error'].join(' | ') + ' |', '|---|' + '---|'.repeat(7));
@@ -82,5 +85,11 @@ export function reportMarkdown(rep: Report, meta: { runId: string; startedAt: st
   if (rep.checkpoint) L.push('## Checkpoint', '', `After healthy release ${rep.checkpoint.afterHealthy}: false regressions ${rep.checkpoint.falseRegressions}, inconclusive ${rep.checkpoint.inconclusive}, other wrong ${rep.checkpoint.other}.`, '');
   L.push('## Planted breaks, detected on every rerun', '', ...rep.plantedDetectedEveryRerun.map((p) => `- ${p.caseId}: ${p.detected} of ${p.of}`), '');
   L.push('## Mismatches', '', ...(rep.mismatches.length ? rep.mismatches.map((m) => `- ${m.caseId} (repeat ${m.repeat}/${m.of}): expected ${m.expected}, got ${m.actual}. ${m.reason}.`) : ['None.']), '');
+  if (extras) {
+    const a = extras.alerts;
+    L.push('## Every inconclusive run', '', ...(extras.inconclusiveRuns.length ? [`${extras.inconclusiveRuns.length} runs, listed once each (a healthy release that is inconclusive fails the gate):`, ...extras.inconclusiveRuns.map((x) => `- ${x.caseId} (repeat ${x.repeat}): expected ${x.expected}. ${x.reason} Comparison ${x.comparisonId}.`)] : ['None.']), '');
+    L.push('## Alert delivery (the incident engine, one webhook channel, a local receiver)', '', `- Alerts during the 20 healthy releases (false alerts): ${a.healthyPhaseAlerts}`, `- Incidents opened: ${a.incidentsOpened}; recovered: ${a.recovered}; still open: ${a.stillOpen}`, `- Failure alerts received: ${a.failureAlerts}; recovery alerts received: ${a.recoveryAlerts}; delivered: ${a.deliveries} (${a.attempts} attempts); received more than once: ${a.duplicates}`, ...(extras.alertFailures.length ? ['', 'Problems:', ...extras.alertFailures.map((f) => `- ${f}`)] : ['- Every incident opened with exactly one failure alert and recovered with exactly one recovery alert.']), '');
+    L.push('## Evidence', '', '- **Fixture evidence:** everything above: fixture sites, a disposable database, a local receiver.', '- **Real-release evidence:** none. No real deployment has been run through the gate.', '- **Full test suite:** reported separately, on the commit this gate ran on.', '');
+  }
   return L.join('\n');
 }

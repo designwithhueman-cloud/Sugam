@@ -7,6 +7,7 @@ import { sameOrigin } from '@/lib/access.ts';
 import { projectFlowAccess } from '@/lib/flows/access.ts';
 import { acceptJourney, savedJourneys } from '@/lib/flows/discovery.ts';
 import type { Journey } from '@/packages/contracts/index.ts';
+import { startWatch } from '@/lib/flows/monitor.ts';
 
 export const dynamic = 'force-dynamic';
 const err = (status: number, error: string, message: string) => NextResponse.json({ error, message }, { status });
@@ -22,5 +23,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const flowId = r.ok ? r.flowId : r.error === 'already_saved' ? (await savedJourneys(row.projectId))[j.key]?.flowId : null;
   if (!flowId) return err(r.ok ? 500 : r.status, r.ok ? 'error' : r.error, r.ok ? 'Could not save the journey.' : r.message);
   await db.update(schema.scanJourneyChecks).set({ savedFlowId: flowId }).where(eq(schema.scanJourneyChecks.id, row.id));
+  await startWatch(flowId, g.user.id);   // watching = production checks on a schedule, for the approved version (idempotent)
   return NextResponse.json({ flowId, already: !r.ok }, { status: r.ok ? 201 : 200 });
 }

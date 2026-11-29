@@ -1,6 +1,7 @@
 // Sugam database schema (PostgreSQL). Drizzle ORM; the same schema runs on a Postgres
 // server (DATABASE_URL) or on embedded PGlite for local development.
 import { pgTable, pgEnum, uuid, text, integer, real, boolean, jsonb, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 export const complianceStandard = pgEnum('compliance_standard', ['wcag22aa', 'ada_title_ii', 'en_301_549', 'aoda']);
 export const scanStatus = pgEnum('scan_status', ['queued', 'running', 'analyzing', 'completed', 'failed']);
@@ -76,6 +77,7 @@ export const projects = pgTable('projects', {
   name: text('name').notNull(),
   liveUrl: text('live_url'),
   stagingUrl: text('staging_url'),
+  alertWebhookUrl: text('alert_webhook_url'),   // where incident alerts go (one channel: a webhook); null until the owner sets it
   deployTokenHash: text('deploy_token_hash'),   // sha256 of the bearer token for the preview-ready webhook; the token itself is shown once and never stored
   defaultStandard: complianceStandard('default_standard').notNull().default('wcag22aa'),
   createdAt: ts('created_at').notNull().defaultNow(),
@@ -584,6 +586,57 @@ export const scanJourneyChecks = pgTable('scan_journey_checks', {
   claimedBy: text('claimed_by'), claimedAt: ts('claimed_at'),
   createdAt: ts('created_at').notNull().defaultNow(), startedAt: ts('started_at'), finishedAt: ts('finished_at'),
 }, (t) => [uniqueIndex('scan_journey_checks_scan').on(t.scanId), index('scan_journey_checks_project').on(t.projectId, t.createdAt)]);
+
+// ---------- release monitoring (M2): watches, outcomes, incidents, alerts ----------
+/** A watched journey: its approved flow is checked on the live site on a schedule. One per flow. Runs are pinned to the version approved when each run starts. */
+export const journeyWatches = pgTable('journey_watches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  flowId: uuid('flow_id').notNull().references(() => flows.id, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('active'),          // active | paused
+  intervalMs: integer('interval_ms').notNull(),
+  nextCheckAt: ts('next_check_at').notNull(),
+  lastRunId: uuid('last_run_id'), lastOutcome: text('last_outcome'), lastCheckedAt: ts('last_checked_at'),
+  claimedBy: text('claimed_by'), claimedAt: ts('claimed_at'),
+  createdBy: uuid('created_by'), createdAt: ts('created_at').notNull().defaultNow(), pausedAt: ts('paused_at'),
+}, (t) => [uniqueIndex('journey_watches_flow').on(t.flowId), index('journey_watches_due').on(t.status, t.nextCheckAt)]);
+
+/** Every judged run of a journey, by version and environment (production or preview): pass, fail, or inconclusive (the run could not be trusted as evidence). */
+export const journeyOutcomes = pgTable('journey_outcomes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  flowId: uuid('flow_id').notNull().references(() => flows.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull(), environment: text('environment').notNull(),
+  runId: uuid('run_id'), outcome: text('outcome').notNull(), releaseId: text('release_id'), why: text('why'),
+  at: ts('at').notNull().defaultNow(),
+}, (t) => [index('journey_outcomes_scope').on(t.flowId, t.version, t.environment, t.at)]);
+
+/** One incident per journey, version and environment while it is open. A different version or environment is a different incident, so an edited assertion or a
+ *  passing preview can never close another's. The partial unique index is what makes "open once" true under any retry, restart or race. */
+export const journeyIncidents = pgTable('journey_incidents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  flowId: uuid('flow_id').notNull().references(() => flows.id, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull(), environment: text('environment').notNull(),
+  status: text('status').notNull().default('open'),            // open | recovered
+  kind: text('kind').notNull(),                                // first_failure | regression | existing_failure
+  releaseId: text('release_id'), openedRunId: uuid('opened_run_id'), openedAt: ts('opened_at').notNull().defaultNow(),
+  lastRunId: uuid('last_run_id'), lastCheckedAt: ts('last_checked_at'),
+  failedStep: text('failed_step'), expected: text('expected'), observed: text('observed'), evidence: jsonb('evidence').$type<Record<string, unknown>>(),   // masked
+  failures: integer('failures').notNull().default(1), inconclusiveRuns: integer('inconclusive_runs').notNull().default(0),
+  recoveredAt: ts('recovered_at'), recoveredRunId: uuid('recovered_run_id'), recoveryReleaseId: text('recovery_release_id'),
+}, (t) => [uniqueIndex('journey_incidents_open').on(t.flowId, t.version, t.environment).where(sql`status = 'open'`), index('journey_incidents_project').on(t.projectId, t.openedAt)]);
+
+/** At most one failure alert and one recovery alert per incident (unique), delivered at least once and never duplicated by a retry or a restart. */
+export const alertDeliveries = pgTable('alert_deliveries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  incidentId: uuid('incident_id').notNull().references(() => journeyIncidents.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),                                // failure | recovery
+  channel: text('channel').notNull().default('webhook'),
+  status: text('status').notNull().default('pending'),         // pending | sending | retry | sent | failed
+  attempts: integer('attempts').notNull().default(0), nextAttemptAt: ts('next_attempt_at').notNull().defaultNow(),
+  claimedBy: text('claimed_by'), claimedAt: ts('claimed_at'), sentAt: ts('sent_at'), lastError: text('last_error'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+}, (t) => [uniqueIndex('alert_deliveries_once').on(t.incidentId, t.kind)]);
 
 // ---------- launch check (exposure checks and site ownership) ----------
 // A project's owner proves control of its live address once per origin. Only then do the extra read-only requests (files, source maps, tables) run.

@@ -134,6 +134,13 @@
       "when": 1795854800000,
       "tag": "0018_scan_journey_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795941200000,
+      "tag": "0019_monitoring",
+      "breakpoints": true
     }
   ]
 }

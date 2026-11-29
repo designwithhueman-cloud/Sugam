@@ -117,9 +117,10 @@ export async function checkView(row: Row) {
   const db = await getDb(); const j = row.journey as unknown as Journey | null; const run = row.result as unknown as { steps?: unknown[] } | null;
   const ex = j && row.result ? explain(j, row.result as never) : null;
   let saved: { id: string; name: string } | null = null; if (row.savedFlowId) { const [f] = await db.select({ id: schema.flows.id, name: schema.flows.name }).from(schema.flows).where(eq(schema.flows.id, row.savedFlowId)); saved = f ?? null; }
+  let watch: { status: string; nextCheckAt: Date | null; lastOutcome: string | null } | null = null; if (row.savedFlowId) { const [w] = await db.select().from(schema.journeyWatches).where(eq(schema.journeyWatches.flowId, row.savedFlowId)); if (w) watch = { status: w.status, nextCheckAt: w.status === 'active' ? w.nextCheckAt : null, lastOutcome: w.lastOutcome }; }
   return { id: row.id, scanId: row.scanId, status: row.status, reason: row.reason, message: row.message, busyRetries: row.busyRetries, verdict: row.verdict, verified: row.verified ?? [], untested: row.untested ?? [],
     journey: j ? { id: j.id, title: j.title, purpose: j.purpose, observed: j.observed, external: j.external ? { label: j.external.label, destination: j.external.destination, foundIn: j.external.foundIn, occurrences: j.external.occurrences } : null } : null,
-    candidates: row.candidates ?? [], skippedLinks: row.skippedLinks ?? null, expected: ex?.expected ?? [], observed: ex?.observed ?? null, failedStep: ex?.failedStep ?? null, steps: run?.steps ?? [], savedFlow: saved, finishedAt: row.finishedAt };
+    candidates: row.candidates ?? [], skippedLinks: row.skippedLinks ?? null, expected: ex?.expected ?? [], observed: ex?.observed ?? null, failedStep: ex?.failedStep ?? null, steps: run?.steps ?? [], savedFlow: saved, watch, finishedAt: row.finishedAt };
 }
 export async function latestCheck(projectId: string) {
   const db = await getDb(); const [r] = await db.select().from(schema.scanJourneyChecks).where(eq(schema.scanJourneyChecks.projectId, projectId)).orderBy(desc(schema.scanJourneyChecks.createdAt)).limit(1); return r ?? null;

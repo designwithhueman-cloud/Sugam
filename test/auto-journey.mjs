@@ -5,13 +5,14 @@
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
 import { chromium } from 'playwright';
 const { createJourneySite } = await import('../fixture/apps/journey-site.mjs');
+process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });   // a macOS socket quirk in Node's fetch (EINVAL on setTypeOfService) must not end a test run
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const OK = 4381, EXT = 4382, SCHED = 4383, NONE = 4384, SLOW = 4385, WORKER = 18120, APP = 3401, DBA_APP = null;
 const TOKEN = 'auto-journey-token-' + Math.random().toString(36).slice(2, 12); const F = 'http://127.0.0.1:4200/';
 const ALLOW = [OK, EXT, SCHED, NONE, SLOW, 4200].map((p) => `127.0.0.1:${p}`).join(',');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 240000, step = 1500) => { const t = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) return null; await sleep(step); } };
-const procs = []; const stopAll = () => { for (const p of procs) try { p.kill(); } catch { /* gone */ } for (const s of servers) try { s.close(); } catch { /* closed */ } }; process.on('exit', stopAll);
+const procs = []; const stopAll = () => { for (const p of procs) try { p.kill('SIGKILL'); } catch { /* gone */ } for (const s of servers) try { s.close(); } catch { /* closed */ } }; process.on('exit', stopAll);
 const servers = [];
 const listen = (s, port) => new Promise((r) => { s.listen(port, '127.0.0.1', r); servers.push(s); });
 const snap = JSON.parse(fs.readFileSync('.data/test-snapshot.json', 'utf8')); const copy = (tag) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), `autoj-${tag}-`)); const db = path.join(dir, 'db'); fs.cpSync('.data/test-snapshot', db, { recursive: true }); return db; };

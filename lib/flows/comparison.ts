@@ -10,6 +10,7 @@ import { runOnWorker, WorkerError } from './worker.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { getFlow } from './service.ts';
 import { logError, redactDeep } from '../security/redact.ts';
+import { recordComparison } from './incidents.ts';
 
 type Fail = { ok: false; status: number; error: string; message: string };
 const fail = (status: number, error: string, message: string): Fail => ({ ok: false, status, error, message });
@@ -63,6 +64,8 @@ export async function finishComparison(id: string, flowId: string, userId: strin
     const b = await half(flowId, userId, wait, version, 'preview', preview); await db.update(schema.flowComparisons).set({ previewRunId: b.runId }).where(eq(schema.flowComparisons.id, id));
     const c = compareEnvironments(a.side, b.side);
     await db.update(schema.flowComparisons).set({ status: 'done', verdict: c.verdict, detail: c as unknown as Record<string, unknown>, finishedAt: new Date() }).where(eq(schema.flowComparisons.id, id));
+    // Each half is a judged outcome of the SAME pinned version: published is production, preview is preview. Recording can never fail the comparison.
+    try { await recordComparison({ comparisonId: id, flowId, version, published: { side: a.side, runId: a.runId }, preview: { side: b.side, runId: b.runId }, verdict: c.verdict }); } catch (e) { logError(`comparison outcomes not recorded ${id}`, e); }
   } catch (e) {
     logError(`comparison failed ${id}`, e);
     const none: Side = { status: 'missing', run: null, error: null }; const c = compareEnvironments(none, none);
