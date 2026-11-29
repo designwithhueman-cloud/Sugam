@@ -5,10 +5,10 @@ import * as React from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { blockedSummary, compareRuns, plainStep } from '@/packages/flow-engine/insights.ts';
 import { Badge, StepList } from './flow-steps.tsx';
-import { describeAssertion, successOf } from '@/packages/flow-engine/journeys.ts';
+import { describeAssertion, handoffNoun, successOf } from '@/packages/flow-engine/journeys.ts';
 import type { Assertion, DiscoveryResult, Journey } from '@/packages/contracts/index.ts';
 
-type Row = { id: string; name: string; version: number; steps: number; startUrl: string; success?: string[]; lastRun: { status: string; at: string } | null };
+type Row = { id: string; name: string; version: number; steps: number; startUrl: string; success?: string[]; handoff?: string | null; lastRun: { status: string; at: string } | null };
 type Proposal = { id: string; flowId: string; kind: string; reason: string };
 type Disc = { id: string; status: string; error: string | null; startUrl: string; result: DiscoveryResult | null; saved: Record<string, { flowId: string; name: string }> };
 type Cond = { a: Assertion; keep: boolean };
@@ -37,7 +37,7 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     return { ok: r.ok, status: r.status, data: (await r.json().catch(() => null)) as Record<string, any> | null };
   }
-  async function reload() { const r = await api('GET', `/api/projects/${projectId}/flows`); if (r.ok) { setProposals((r.data!.proposals as Proposal[]) ?? []); setRows((r.data!.flows as any[]).map((f) => ({ id: f.id, name: f.name, version: f.version ?? 1, steps: f.definition?.steps?.length ?? 0, startUrl: f.definition?.startUrl ?? '', success: successOf(f.definition), lastRun: f.lastRun ? { status: f.lastRun.status, at: f.lastRun.startedAt } : null }))); } }
+  async function reload() { const r = await api('GET', `/api/projects/${projectId}/flows`); if (r.ok) { setProposals((r.data!.proposals as Proposal[]) ?? []); setRows((r.data!.flows as any[]).map((f) => ({ id: f.id, name: f.name, version: f.version ?? 1, steps: f.definition?.steps?.length ?? 0, startUrl: f.definition?.startUrl ?? '', success: successOf(f.definition), handoff: handoffNoun(f.journeyKey), lastRun: f.lastRun ? { status: f.lastRun.status, at: f.lastRun.startedAt } : null }))); } }
 
   // ---- journey discovery: find candidate journeys from the site's address, let the owner say what success means, save them as flows ----
   const seed = (d: Disc) => { const c: Record<string, Cond[]> = {}; for (const j of d.result?.journeys ?? []) c[j.id] = ((j.steps[j.steps.length - 1] as { expect?: Assertion[] }).expect ?? []).map((a) => ({ a, keep: true })); setConds((x) => ({ ...c, ...x })); };
@@ -110,7 +110,7 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
           {rows.map((f) => { const r = runs[f.id]; return (
             <li key={f.id} data-testid="flow-row" className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0"><p className="truncate font-semibold text-ink">{f.name}{f.version > 1 && <span data-testid="flow-version" className="ml-2 text-xs font-normal text-slate-600">version {f.version}</span>}</p>{f.success && f.success.length > 0 && <p data-testid="flow-success" className="text-sm text-slate-700"><span className="font-medium">Success means:</span> {f.success.join('; ')}</p>}<p className="truncate text-sm text-slate-600" title={f.startUrl}>{f.steps} step{f.steps === 1 ? '' : 's'} · {f.startUrl}</p></div>
+                <div className="min-w-0"><p className="truncate font-semibold text-ink">{f.name}{f.version > 1 && <span data-testid="flow-version" className="ml-2 text-xs font-normal text-slate-600">version {f.version}</span>}</p>{f.handoff && <p data-testid="handoff-status" className="text-sm text-slate-700"><span className="font-medium">{!f.lastRun ? `${f.handoff} link not checked yet` : f.lastRun.status === 'passed' ? `${f.handoff} link verified` : f.lastRun.status === 'running' ? `${f.handoff} link being checked` : `${f.handoff} link not verified`}</span> · {f.handoff} completion untested</p>}{f.success && f.success.length > 0 && <p data-testid="flow-success" className="text-sm text-slate-700"><span className="font-medium">Success means:</span> {f.success.join('; ')}</p>}<p className="truncate text-sm text-slate-600" title={f.startUrl}>{f.steps} step{f.steps === 1 ? '' : 's'} · {f.startUrl}</p></div>
                 <div className="flex items-center gap-2">{f.lastRun && <Badge s={f.lastRun.status} />}
                   <Button size="sm" variant="outline" onClick={() => show(f.id)} aria-expanded={open === f.id}>{open === f.id ? 'Hide result' : 'Last result'}</Button>
                   <Button size="sm" disabled={busy === f.id} onClick={() => run(f.id)}>{busy === f.id ? 'Running…' : f.lastRun ? 'Run again' : 'Run'}</Button>

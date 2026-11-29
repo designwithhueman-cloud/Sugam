@@ -99,6 +99,10 @@ const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h
 export type SourcePage = { url: string; steps: Step[]; links: RawLink[] };   // a page the browser looked at, and the clicks that reach it
 const CTA_PURPOSES = new Set<JourneyPurpose>(['booking', 'signup', 'contact', 'pricing']);
 const PLACES = ['header', 'page', 'footer'] as const;
+/** What a call to action is called in the verification wording: “Booking link verified”, “Booking completion untested”. */
+const HANDOFF: Record<JourneyPurpose, string> = { booking: 'Booking', signup: 'Sign-up', pricing: 'Pricing', contact: 'Contact', login: 'Sign-in', other: 'Link' };
+/** The wording for a saved journey, from its journey key (“booking|ext:…”): null when it is not a hand-off to another site. */
+export const handoffNoun = (key: string | null | undefined): string | null => { const m = /^(booking|signup|pricing|contact|login|other)\|ext:/.exec(key ?? ''); return m ? HANDOFF[m[1] as JourneyPurpose] : null; };
 const escSel = (v: string) => v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 const clickWords = (steps: Step[]) => steps.map((s) => `Click ‘${(s.label ?? '').replace(/^Click ‘?|’$/g, '') || (s as { selector?: string }).selector}’`);
 /** Primary calls to action found on the pages the browser looked at that lead to ANOTHER site (a booking scheduler, a checkout, a sign-up app). The other site is
@@ -132,8 +136,8 @@ export function externalJourneys(sources: SourcePage[], origin: string, startUrl
       observed: [`Open ${pathOf(startUrl) === '/' ? 'the home page' : pathOf(startUrl)}`, ...clickWords(best.src.steps), `Find the “${best.label}” link${where}`, `Its address is ${dest}`.slice(0, 190)].slice(0, 8),
       finalUrl: dest.slice(0, 2000), finalTitle: '',
       external: { destination: dest.slice(0, 2000), label: best.label, foundIn: [...foundIn], occurrences: here,
-        verified: [`The “${best.label}” link is on the page${where}.`, `It points to ${dest}.`.slice(0, 290)],
-        unverified: [`What opens after the click. ${host} is a different site, so Avara does not open it.`, 'Whether a visitor can finish the task there.'] } });
+        verified: [`${HANDOFF[purpose]} link verified.`, `The “${best.label}” link is on the page${where}.`, `It points to ${dest}.`.slice(0, 290)],
+        unverified: [`${HANDOFF[purpose]} completion untested.`, `What opens after the click is not checked: ${host} is a different site, so Avara does not open it.`, 'Whether a visitor can finish the task there is not checked.'] } });
   }
   return out;
 }

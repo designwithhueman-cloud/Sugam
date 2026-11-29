@@ -9,7 +9,7 @@ import { listFlows } from '@/lib/flows/service.ts';
 import { pendingProposals } from '@/lib/flows/discovery.ts';
 import { ProjectHead, projectMain } from '@/components/dashboard/ProjectHead.tsx';
 import { FlowsPanel } from '@/components/dashboard/FlowsPanel.tsx';
-import { successOf } from '@/packages/flow-engine/journeys.ts';
+import { handoffNoun, successOf } from '@/packages/flow-engine/journeys.ts';
 
 export const dynamic = 'force-dynamic';
 export default async function Flows({ params, searchParams }: { params: Promise<{ org: string; projectId: string }>; searchParams: Promise<{ flow?: string }> }) {
@@ -19,7 +19,7 @@ export default async function Flows({ params, searchParams }: { params: Promise<
   const [o] = await (await getDb()).select({ plan: schema.organizations.plan }).from(schema.organizations).where(eq(schema.organizations.id, pa.project.organizationId));
   const allowed = hasFeature(o?.plan ?? 'free', 'saved_flows');
   const list = allowed ? await listFlows(projectId) : []; const proposals = (await pendingProposals(list.map((f) => f.id))).map((x) => ({ id: x.id, flowId: x.flowId, kind: x.kind, reason: x.reason }));
-  const flows = list.map((f) => ({ id: f.id, name: f.name, version: f.version, steps: ((f.definition as { steps?: unknown[] }).steps ?? []).length, startUrl: String((f.definition as { startUrl?: string }).startUrl ?? ''), success: successOf(f.definition as never), lastRun: f.lastRun ? { status: f.lastRun.status, at: f.lastRun.startedAt.toISOString() } : null }));
+  const flows = list.map((f) => ({ id: f.id, name: f.name, version: f.version, steps: ((f.definition as { steps?: unknown[] }).steps ?? []).length, startUrl: String((f.definition as { startUrl?: string }).startUrl ?? ''), success: successOf(f.definition as never), handoff: handoffNoun(f.journeyKey), lastRun: f.lastRun ? { status: f.lastRun.status, at: f.lastRun.startedAt.toISOString() } : null }));
   return (
     <main id="main" className={projectMain}>
       <ProjectHead org={org} project={pa.project} current="Journeys" title="Journeys" sub="The short paths a visitor takes through your site, like opening a menu or reaching a form. Run one again to see exactly which step breaks." />
