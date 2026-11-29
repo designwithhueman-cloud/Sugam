@@ -1,6 +1,7 @@
 'use server';
 // Server actions. Next.js checks the Origin of every server-action request, and each action
 // re-checks the session and the caller's role, so forms cannot be replayed cross-site.
+import { scheduleAutoJourney } from '@/lib/flows/auto.ts';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
@@ -159,6 +160,7 @@ export async function startProjectScanAction(_: FormState, f: FormData): Promise
   const db = await getDb();
   const [s] = await db.insert(schema.scans).values({ url: stripSecrets(url).toString(), projectId: pa.project.id, environment: env, standard: isStandard(std) ? std : pa.project.defaultStandard, createdBy: u.id }).returning({ id: schema.scans.id });
   await enqueueScan(s.id);
+  await scheduleAutoJourney(s.id);   // the first journey check, beside the scan (paid project scans only; one per scan)
   redirect(`/scans/${s.id}`);
 }
 

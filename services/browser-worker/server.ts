@@ -17,12 +17,12 @@ const SOFT_MS = Number(process.env.WORKER_JOB_TIMEOUT_MS || 60000), HARD_MS = SO
 const digest = (s: string) => crypto.createHash('sha256').update(s).digest();
 const authorised = (h: string | undefined) => { const m = /^Bearer (.+)$/.exec(h ?? ''); return !!m && crypto.timingSafeEqual(digest(m[1]), digest(TOKEN)); };
 
-let running = 0;
+let running = 0; const stats = { runs: 0, discoveries: 0 };   // how many jobs this process has accepted, shown on /health so a test or an operator can see them
 const send = (res: http.ServerResponse, status: number, body: unknown) => { const s = JSON.stringify(body); res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(s), 'cache-control': 'no-store' }).end(s); };
 
 http.createServer(async (req, res) => {
   try {
-    if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true });
+    if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, ...stats });
     if (req.method !== 'POST' || (req.url !== '/run' && req.url !== '/discover')) return send(res, 404, { error: 'Not found.' });
     if (!authorised(req.headers.authorization)) return send(res, 401, { error: 'Unauthorised.' });
     if (Number(req.headers['content-length'] ?? 0) > MAX_BODY) return send(res, 413, { error: 'The flow is too large.' });
@@ -32,7 +32,7 @@ http.createServer(async (req, res) => {
     if (req.url === '/discover') {   // journey discovery: one address in, candidate journeys out. Same limits as a flow run: one job at a time, a hard time limit.
       const startUrl = (input as { startUrl?: unknown } | null)?.startUrl; if (typeof startUrl !== 'string' || startUrl.length > 2000) return send(res, 400, { error: 'startUrl is required.' });
       if (running >= MAX_JOBS) return send(res, 429, { error: 'The worker is busy. Try again shortly.' });
-      running++; const hardD = setTimeout(() => { console.error('discovery passed its hard limit; exiting so the container restarts clean'); try { send(res, 504, { error: 'Looking for journeys took too long and was stopped.' }); } finally { setTimeout(() => process.exit(1), 200); } }, 60000);
+      running++; stats.discoveries++; const hardD = setTimeout(() => { console.error('discovery passed its hard limit; exiting so the container restarts clean'); try { send(res, 504, { error: 'Looking for journeys took too long and was stopped.' }); } finally { setTimeout(() => process.exit(1), 200); } }, 60000);
       try { const d = await discover(startUrl, { maxMs: 45000 }); console.log(redactText(`discovery ${d.journeys.length} journeys, ${d.pagesVisited} pages, ${d.ms}ms`)); if (!res.writableEnded) send(res, 200, redactDeep(d)); }
       catch (e) { console.error(redactText(`discovery refused or failed: ${(e as Error).message.split('\n')[0].slice(0, 160)}`)); if (!res.writableEnded) send(res, 422, { error: redactText((e as Error).message.split('\n')[0].slice(0, 200)) }); }
       finally { clearTimeout(hardD); running--; }
@@ -40,7 +40,7 @@ http.createServer(async (req, res) => {
     }
     const parsed = parseFlow(input); if (!parsed.ok) return send(res, 400, { error: redactText(parsed.error) });
     if (running >= MAX_JOBS) return send(res, 429, { error: 'The worker is busy. Try again shortly.' });
-    running++;
+    running++; stats.runs++;
     const hard = setTimeout(() => { console.error(redactText(`job ${parsed.flow.id} passed its hard limit; exiting so the container restarts clean`)); try { send(res, 504, { error: 'The run took too long and was stopped.' }); } finally { setTimeout(() => process.exit(1), 200); } }, HARD_MS);
     try {
       const run = await runFlow(parsed.flow, { maxMs: SOFT_MS });

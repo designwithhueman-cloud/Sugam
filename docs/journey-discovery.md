@@ -38,3 +38,7 @@ Discovery follows same-origin links only and never opens another site. A primary
 - **Ranking:** booking, sign-up, pricing and contact journeys first (external or not), then other pages, then legal, policy and blog pages last.
 
 Test: `test/journey-external.mjs`.
+
+## The automatic first check
+
+A paid project scan now finds and replays one journey on its own, with no click, and stores the result with the scan. See `docs/auto-journey.md`.

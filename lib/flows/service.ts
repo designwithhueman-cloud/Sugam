@@ -47,6 +47,11 @@ export async function listRuns(flowId: string) {
 }
 
 /** Starts a run and returns its id at once; the worker call finishes in the background and updates the row. */
+/** One run slot from the same per-person window a manual "Run" uses. False when the person has used them up. */
+export function takeRunSlot(userId: string): boolean {
+  const now = Date.now(); const mine = (recent.get(userId) ?? []).filter((t) => now - t < RUN_WINDOW_MS); if (mine.length >= MAX_RUNS_PER_WINDOW) return false;
+  mine.push(now); recent.set(userId, mine); return true;
+}
 export async function startRun(flowId: string, userId: string): Promise<{ ok: true; runId: string } | { ok: false; status: number; error: string; message: string }> {
   const now = Date.now(); const mine = (recent.get(userId) ?? []).filter((t) => now - t < RUN_WINDOW_MS);
   if (mine.length >= MAX_RUNS_PER_WINDOW) return { ok: false, status: 429, error: 'rate_limited', message: 'Too many flow runs. Please wait a few minutes.' };

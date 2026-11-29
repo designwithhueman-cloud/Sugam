@@ -127,6 +127,13 @@
       "when": 1795768400000,
       "tag": "0017_deployments",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795854800000,
+      "tag": "0018_scan_journey_checks",
+      "breakpoints": true
     }
   ]
 }

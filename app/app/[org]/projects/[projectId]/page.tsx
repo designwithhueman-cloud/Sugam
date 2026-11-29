@@ -27,6 +27,8 @@ import { RescanButton } from '@/components/report/RescanButton.tsx';
 import { hasFeature } from '@/lib/plans.ts';
 import { ProjectTabs } from '@/components/dashboard/ProjectTabs.tsx';
 import { ChangesPanel } from '@/components/dashboard/ChangesPanel.tsx';
+import { AutoJourney } from '@/components/dashboard/AutoJourney.tsx';
+import { latestCheck, checkView } from '@/lib/flows/auto.ts';
 import { projectChanges, journeySummary, scanStates } from '@/lib/project-results.ts';
 import { pageLabel } from '@/lib/overview.ts';
 
@@ -92,6 +94,7 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
   const fixes = items.filter((i) => i.level !== 'review').slice(0, 3);
   const t = view?.board.totals; const recommended = t ? t.critical + t.high + t.medium : 0;
   const [changes, journeys, states] = await Promise.all([s.latest ? projectChanges(s.latest.id) : null, journeySummary(p.id), scanStates(p.id)]);
+  const autoRow = await latestCheck(p.id); const auto = autoRow ? await checkView(autoRow) : null;   // the first journey check of the latest scan, found and replayed on its own
   const brokenJourneys = journeys.filter((j) => j.status === 'failed' || j.status === 'blocked' || j.status === 'error');
   const reportHref = s.latest ? `/scans/${s.latest.id}` : `${base}/scanner`;
   // The widths this scan was captured at, from the scan itself (scans made before the 390px phone say 320px).
@@ -123,6 +126,7 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
           <p className="mt-1">{states.failed.error?.message ?? 'The scan failed.'}{s.latest ? ' The results below are from the last scan that finished.' : ''}</p>
           <Link href={`${base}/scanner`} className={cn(btnOutline, 'mt-3')}>Try again</Link>
         </div>)}
+      {auto && <AutoJourney scanId={auto.scanId} base={base} initial={auto} />}
 
       {!s.latest || !view ? (states.running ? null :
         <Panel aria-labelledby="none-h" className="p-5 sm:p-7">

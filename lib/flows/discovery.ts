@@ -10,7 +10,7 @@ import { discoverOnWorker, WorkerError } from './worker.ts';
 import { approveVersion, createFlow, getFlow } from './service.ts';
 import { logError, redactDeep } from '../security/redact.ts';
 
-const WINDOW_MS = 600_000, MAX_PER_WINDOW = 6; const recent = new Map<string, number[]>();   // per user, in this process
+const WINDOW_MS = 600_000, MAX_PER_WINDOW = Number(process.env.DISCOVERY_PER_WINDOW) || 6; const recent = new Map<string, number[]>();   // per user, in this process
 type Fail = { ok: false; status: number; error: string; message: string };
 const fail = (status: number, error: string, message: string): Fail => ({ ok: false, status, error, message });
 const originOf = (u: string | null) => { try { return u ? new URL(u).origin : null; } catch { return null; } };
@@ -29,6 +29,24 @@ export async function startDiscovery(project: { id: string; liveUrl: string | nu
   const [row] = await db.insert(schema.flowDiscoveries).values({ projectId: project.id, startUrl: start, status: 'running', createdBy: userId }).returning({ id: schema.flowDiscoveries.id });
   void finishDiscovery(row.id, project.id, start);
   return { ok: true, id: row.id };
+}
+
+/** One discovery slot from the same per-person window a manual "Find journeys" uses. False when the person has used them up. */
+export function takeDiscoverySlot(userId: string): boolean {
+  const now = Date.now(); const mine = (recent.get(userId) ?? []).filter((t) => now - t < WINDOW_MS); if (mine.length >= MAX_PER_WINDOW) return false;
+  mine.push(now); recent.set(userId, mine); return true;
+}
+/** Records a discovery the system started (the automatic first check), so its journeys can be accepted with the same code as any other. */
+export async function createDiscoveryRow(projectId: string, userId: string | null, startUrl: string): Promise<string> {
+  const db = await getDb(); const [row] = await db.insert(schema.flowDiscoveries).values({ projectId, startUrl, status: 'running', createdBy: userId }).returning({ id: schema.flowDiscoveries.id }); return row.id;
+}
+export async function saveDiscovery(id: string, projectId: string, result: DiscoveryResult): Promise<void> {
+  const db = await getDb();
+  await db.update(schema.flowDiscoveries).set({ status: 'done', result: result as unknown as Record<string, unknown>, finishedAt: new Date() }).where(eq(schema.flowDiscoveries.id, id));
+  await proposeChanges(projectId, id, result);   // approved flows are never edited: a change is only ever a proposal
+}
+export async function failDiscovery(id: string, message: string): Promise<void> {
+  const db = await getDb(); await db.update(schema.flowDiscoveries).set({ status: 'error', error: message, finishedAt: new Date() }).where(eq(schema.flowDiscoveries.id, id)).catch(() => {});
 }
 
 async function finishDiscovery(id: string, projectId: string, startUrl: string): Promise<void> {

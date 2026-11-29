@@ -562,6 +562,29 @@ export const deploymentEvents = pgTable('deployment_events', {
   receivedAt: ts('received_at').notNull().defaultNow(),
 }, (t) => [uniqueIndex('deployment_events_project_deployment').on(t.projectId, t.deploymentId)]);
 
+/** The first journey check of a scan: found and replayed automatically when a paid project scan is created, with no click. One row per scan (unique), so a refresh,
+ *  a retry or opening the Journeys tab can never start another run. It is a provisional result stored with the scan, not an approved flow: nothing here is a
+ *  saved flow, a version or a flow_runs row until the owner chooses "Watch this journey". */
+export const scanJourneyChecks = pgTable('scan_journey_checks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  scanId: uuid('scan_id').notNull().references(() => scans.id, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('queued'),        // queued | discovering | running | done | skipped
+  reason: text('reason'),                                    // when skipped: worker_busy | worker_unavailable | no_journey | not_your_site | rate_limited | interrupted | error
+  message: text('message'),
+  discoveryId: uuid('discovery_id'),
+  journey: jsonb('journey').$type<Record<string, unknown>>(),          // the Journey chosen to replay (packages/contracts)
+  candidates: jsonb('candidates').$type<{ id: string; title: string; purpose: string; external: boolean }[]>(),
+  skippedLinks: jsonb('skipped_links').$type<{ skipped: { reason: string; count: number }[]; limits: string[] }>(),
+  result: jsonb('result').$type<Record<string, unknown>>(),             // the FlowRun of the replay
+  verdict: text('verdict'),                                  // works | broken | could_not_verify | unreliable
+  verified: jsonb('verified').$type<string[]>(), untested: jsonb('untested').$type<string[]>(),
+  busyRetries: integer('busy_retries').notNull().default(0),
+  savedFlowId: uuid('saved_flow_id'),                        // set when an approved flow for this journey exists, or when the owner chooses "Watch this journey"
+  claimedBy: text('claimed_by'), claimedAt: ts('claimed_at'),
+  createdAt: ts('created_at').notNull().defaultNow(), startedAt: ts('started_at'), finishedAt: ts('finished_at'),
+}, (t) => [uniqueIndex('scan_journey_checks_scan').on(t.scanId), index('scan_journey_checks_project').on(t.projectId, t.createdAt)]);
+
 // ---------- launch check (exposure checks and site ownership) ----------
 // A project's owner proves control of its live address once per origin. Only then do the extra read-only requests (files, source maps, tables) run.
 export const siteVerifications = pgTable('site_verifications', {

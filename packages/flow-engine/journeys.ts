@@ -100,7 +100,7 @@ export type SourcePage = { url: string; steps: Step[]; links: RawLink[] };   // 
 const CTA_PURPOSES = new Set<JourneyPurpose>(['booking', 'signup', 'contact', 'pricing']);
 const PLACES = ['header', 'page', 'footer'] as const;
 /** What a call to action is called in the verification wording: “Booking link verified”, “Booking completion untested”. */
-const HANDOFF: Record<JourneyPurpose, string> = { booking: 'Booking', signup: 'Sign-up', pricing: 'Pricing', contact: 'Contact', login: 'Sign-in', other: 'Link' };
+export const HANDOFF: Record<JourneyPurpose, string> = { booking: 'Booking', signup: 'Sign-up', pricing: 'Pricing', contact: 'Contact', login: 'Sign-in', other: 'Link' };
 /** The wording for a saved journey, from its journey key (“booking|ext:…”): null when it is not a hand-off to another site. */
 export const handoffNoun = (key: string | null | undefined): string | null => { const m = /^(booking|signup|pricing|contact|login|other)\|ext:/.exec(key ?? ''); return m ? HANDOFF[m[1] as JourneyPurpose] : null; };
 const escSel = (v: string) => v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -143,7 +143,7 @@ export function externalJourneys(sources: SourcePage[], origin: string, startUrl
 }
 
 /** Legal, policy and editorial pages: real pages, but never what a visitor came to do, so they rank last. */
-const LOW_VALUE = /\b(privacy|terms|conditions|cookies?|legal|polic(y|ies)|imprint|gdpr|licen[sc]e|blog|news|press|articles?|careers?|changelog)\b/i;
+export const LOW_VALUE = /\b(privacy|terms|conditions|cookies?|legal|polic(y|ies)|imprint|gdpr|licen[sc]e|blog|news|press|articles?|careers?|changelog)\b/i;
 
 /** Turns the pages the browser reached into journeys: one per distinct final page, the shortest path kept, and a journey that is only the first
  *  part of a longer one with the same purpose dropped. Calls to action that lead to another site join them. Most useful purposes first; legal and blog pages last. */
@@ -175,3 +175,6 @@ export const pathSignature = (steps: { action: string; selector?: string }[]) =>
 
 /** What counts as success, in words: the expectations on the last step of a saved flow. */
 export const successOf = (def: { steps?: { expect?: Assertion[] }[] } | null | undefined): string[] => (def?.steps?.[def.steps.length - 1]?.expect ?? []).map((a) => describeAssertion(a));
+
+/** A journey that only reaches a legal, policy or editorial page: real, but never the task a visitor came to do. */
+export const isLowValue = (j: { purpose: string; title: string; finalUrl: string }) => j.purpose === 'other' && LOW_VALUE.test(`${j.title} ${pathOf(j.finalUrl).replace(/[/_-]+/g, ' ')}`);

@@ -308,6 +308,7 @@
    ],
    "tests": [
     "ai-review-server.mjs",
+    "auto-journey.mjs",
     "avara-catalog.mjs",
     "avara.mjs",
     "batch-runner.mjs",
@@ -773,6 +774,7 @@
    ],
    "tests": [
     "ai-review-server.mjs",
+    "auto-journey.mjs",
     "avara-catalog.mjs",
     "avara.mjs",
     "batch-runner.mjs",
