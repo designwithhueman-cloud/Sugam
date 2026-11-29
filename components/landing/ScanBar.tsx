@@ -8,22 +8,28 @@ import { ArrowRight, FileText, Gauge, Gift, SlidersHorizontal, UserX } from 'luc
 import { STANDARD_OPTIONS as OPTIONS, isStandard } from '@/lib/standards.ts';
 
 
-export function ScanBar({ idPrefix, sampleHref = '#repair', sampleLabel = 'See a repair', where, align = 'center', extras = true, terms = true, defaultStandard, autoFocus = false }: { idPrefix: string; sampleHref?: string; sampleLabel?: string; where: string; align?: 'center' | 'start'; extras?: boolean; terms?: boolean; defaultStandard?: string; autoFocus?: boolean }) {
+export function ScanBar({ idPrefix, sampleHref = '#repair', sampleLabel = 'See a repair', where, align = 'center', extras = true, terms = true, defaultStandard, autoFocus = false, org }: { org?: string; idPrefix: string; sampleHref?: string; sampleLabel?: string; where: string; align?: 'center' | 'start'; extras?: boolean; terms?: boolean; defaultStandard?: string; autoFocus?: boolean }) {
   const router = useRouter();
   const [url, setUrl] = React.useState(''); const [std, setStd] = React.useState<string>(isStandard(defaultStandard) ? defaultStandard : 'wcag22aa');
   const [goal, setGoal] = React.useState('');
   const [err, setErr] = React.useState(''); const [busy, setBusy] = React.useState(false);
+  const [choices, setChoices] = React.useState<{ projectId: string; name: string; orgName: string }[] | null>(null);   // several projects track this site: the person picks one
   const input = React.useRef<HTMLInputElement>(null);
   const start = align === 'start';
+  // Signed-in scans go to the project that tracks the site, so what changed since the last check stays in one place.
+  async function submit(projectId?: string) {
+    setBusy(true);
+    const r = await fetch('/api/scans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, standard: std, goal: goal.trim() || undefined, ...(projectId ? { projectId } : {}), ...(org ? { org } : {}) }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 409 && j.error === 'choose_project') { setChoices(j.choices); setBusy(false); return; }
+    if (!r.ok) { setErr(j.message || 'The scan could not start.'); setBusy(false); input.current?.focus(); return; }
+    router.push(j.next || `/scans/${j.id}`);
+  }
   return (
     <form noValidate className={`w-full ${start ? 'max-w-[40rem]' : 'mx-auto max-w-[52rem]'}`} onSubmit={async (e) => {
-      e.preventDefault(); setErr('');
+      e.preventDefault(); setErr(''); setChoices(null);
       if (!url.trim()) { setErr('Enter the address of a public website.'); input.current?.focus(); return; }
-      setBusy(true);
-      const r = await fetch('/api/scans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, standard: std, goal: goal.trim() || undefined }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(j.message || 'The scan could not start.'); setBusy(false); input.current?.focus(); return; }
-      router.push(`/scans/${j.id}`);
+      await submit();
     }}>
       <div className={`flex flex-col gap-1 rounded-2xl border border-ink bg-white p-2.5 focus-within:outline focus-within:outline-[3px] focus-within:outline-offset-2 focus-within:outline-vio ${start ? 'xl:flex-row xl:items-center xl:gap-4 xl:rounded-2xl xl:pl-8' : 'sm:flex-row sm:items-center sm:gap-4 sm:rounded-2xl sm:pl-8'}`}>
         <label htmlFor={`${idPrefix}-url`} className="sr-only">Website address</label>
@@ -34,6 +40,8 @@ export function ScanBar({ idPrefix, sampleHref = '#repair', sampleLabel = 'See a
           {busy ? 'Starting…' : <>Scan my page free<ArrowRight aria-hidden className="size-5" /></>}<span className="sr-only"> ({where})</span>
         </button>
       </div>
+      {choices && <fieldset className="mt-5 rounded-xl border border-stone-line bg-white p-4 text-left"><legend className="px-1 text-base font-semibold text-ink">Which project is this site?</legend>
+        <ul className="mt-2 flex flex-wrap gap-2">{choices.map((c) => <li key={c.projectId}><button type="button" disabled={busy} onClick={() => submit(c.projectId)} className="min-h-11 rounded-lg border border-ink px-4 text-base font-semibold text-ink hover:bg-pine-100 disabled:opacity-70">{c.name}<span className="font-normal text-pine-700"> · {c.orgName}</span></button></li>)}</ul></fieldset>}
       <p id={`${idPrefix}-err`} role="alert"  className={`mt-5 rounded-xl bg-[#fde7e1] px-4 py-2 text-base font-semibold text-[#7a1f0b] ${start ? '' : 'text-center'}`} hidden={!err}>{err}</p>
       {start
         ? !terms ? null : <ul id={`${idPrefix}-hint`} className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 whitespace-nowrap text-[0.8125rem] font-semibold text-ink sm:flex sm:flex-nowrap sm:items-center sm:gap-x-4 sm:text-sm lg:flex-wrap lg:gap-y-1.5 xl:flex-nowrap">

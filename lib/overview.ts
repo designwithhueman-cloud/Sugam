@@ -1,5 +1,6 @@
 // Numbers for the workspace overview: one row per client project, the single finding that most needs attention,
 // and the signed-in person's own quick scans. Everything is read from stored scans and human decisions; nothing is estimated.
+import { journeySummary } from './project-results.ts';
 import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { scanSummaryView } from './scan-summary.ts';
 import { getDb, schema } from './db/index.ts';
@@ -13,6 +14,7 @@ const RANK: Record<Sev, number> = { critical: 0, serious: 1, moderate: 2, minor:
 export type ProjectRow = {
   id: string; name: string; client: string; url: string | null;
   scanId: string | null; lastScanAt: Date | null; confirmed: number | null; waiting: number | null; running: boolean;
+  topIssue: string | null; brokenJourney: { name: string; newly: boolean } | null;   // what to look at first: the report's own first fix, and a journey that fails
 };
 export type Attention = {
   issueId: string | null; scanId: string; title: string; levelLabel: string; location: string; whatToChange: string;
@@ -36,11 +38,12 @@ export async function workspaceOverview(orgId: string, plan: PlanId) {
     const done = recent.filter((s) => s.status === 'completed').sort((a, b) => +(b.completedAt ?? b.createdAt) - +(a.completedAt ?? a.createdAt));
     // Same choice as the site dashboard: the latest live scan when there is one, else the latest of any environment.
     const latest = done.find((s) => s.environment === 'live') ?? done[0] ?? null;
-    const row: ProjectRow = { id: p.id, name: p.name, client: p.client, url: p.live || p.staging, scanId: latest?.id ?? null, lastScanAt: latest ? latest.completedAt ?? latest.createdAt : null, confirmed: null, waiting: null, running: recent.some((s) => s.status === 'queued' || s.status === 'running' || s.status === 'analyzing') };
+    const row: ProjectRow = { id: p.id, name: p.name, client: p.client, url: p.live || p.staging, scanId: latest?.id ?? null, lastScanAt: latest ? latest.completedAt ?? latest.createdAt : null, topIssue: null, brokenJourney: null, confirmed: null, waiting: null, running: recent.some((s) => s.status === 'queued' || s.status === 'running' || s.status === 'analyzing') };
     if (latest) {
       const sv = await scanSummaryView(latest.id);
-      if (sv) { row.confirmed = sv.recommended; row.waiting = sv.observations; if (sv.lead) candidates.push({ row, scan: latest, lead: sv.lead, label: sv.levelLabel ?? '', recommended: sv.recommended }); }
+      if (sv) { row.topIssue = sv.lead?.title ?? null; row.confirmed = sv.recommended; row.waiting = sv.observations; if (sv.lead) candidates.push({ row, scan: latest, lead: sv.lead, label: sv.levelLabel ?? '', recommended: sv.recommended }); }
     }
+    { const j = (await journeySummary(p.id)).find((x) => x.newlyBroken || x.status === 'failed' || x.status === 'blocked' || x.status === 'error'); if (j) row.brokenJourney = { name: j.name, newly: j.newlyBroken }; }
     rows.push(row);
   }
   // Most recent scan first; projects that were never scanned go last, alphabetically.

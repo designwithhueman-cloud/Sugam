@@ -9,6 +9,7 @@ import { DayDate, Panel, btnOutline, btnPrimary, IconBadge } from '@/components/
 import { ProjectTable, QuickScanTable, EmptyNote } from '@/components/dashboard/Tables.tsx';
 import { cn } from '@/lib/utils.ts';
 import { PageHead } from '@/components/dashboard/PageHead.tsx';
+import { ScanBar } from '@/components/landing/ScanBar.tsx';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Overview | Avara' };
@@ -25,6 +26,13 @@ export default async function Overview({ params }: { params: Promise<{ org: stri
       <PageHead crumbs={[{ label: a.org.name }]} current="Overview" title={a.org.plan === 'agency' ? 'Agency overview' : 'Overview'}>
         <NewScan root={root} projects={rows} />
       </PageHead>
+
+      {rows.length === 0 && quick.total === 0 && (
+        <Panel aria-labelledby="first-h" className="mb-6 p-5 sm:p-7" data-testid="first-scan">
+          <h2 id="first-h" className="text-[1.375rem] font-semibold tracking-tight text-ink">Scan your site</h2>
+          <p className="mb-4 mt-1 max-w-2xl text-pine-700">Paste the address of your site. You will land on its results, with the first thing to fix.</p>
+          <ScanBar idPrefix="home" where="from your dashboard" align="start" terms={false} org={org} />
+        </Panel>)}
 
       <NeedsAttention root={root} attention={attention} rows={rows} />
 

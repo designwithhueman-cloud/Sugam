@@ -28,6 +28,7 @@ export function ProjectTable({ org, rows, caption }: { org: string; rows: Projec
       <caption className="sr-only">{caption}</caption>
       <thead><tr className="border-b border-stone-line">
         <th scope="col" className={th}>Project</th>
+        <th scope="col" className={`${th} hidden lg:table-cell`}>Look at first</th>
         <th scope="col" className={`${th} w-[5.25rem] sm:w-[7.5rem]`}>Fixes<span className="max-sm:sr-only"> recommended</span></th>
         <th scope="col" className={`${th} hidden w-[7rem] xl:table-cell`}>Observations</th>
         <th scope="col" className={`${th} hidden w-[6.5rem] sm:table-cell`}>Last scan</th>
@@ -46,11 +47,12 @@ export function ProjectTable({ org, rows, caption }: { org: string; rows: Projec
                 </div>
               </div>
             </th>
+            <td className={`${td} hidden align-top lg:table-cell`} data-testid="row-attention">{r.brokenJourney ? <span className="text-[15px] text-[#7a1f0b]"><span className="font-semibold">{r.brokenJourney.newly ? 'Journey newly broken' : 'Journey failing'}:</span> {r.brokenJourney.name}</span> : r.topIssue ? <span className="line-clamp-2 text-[15px] text-ink">{r.topIssue}</span> : <span className="text-sm text-pine-600">{r.running ? 'Scanning…' : r.lastScanAt ? 'Nothing to fix' : 'No scan yet'}</span>}</td>
             <td className={td}>{r.running && r.confirmed === null ? <span className="text-sm text-pine-600">Scanning…</span> : <Count n={r.confirmed} />}</td>
             <td className={`${td} hidden xl:table-cell`}><Count n={r.waiting} /></td>
             <td className={`${td} hidden text-pine-700 sm:table-cell`}>{r.lastScanAt ? <DayDate date={r.lastScanAt} /> : <span className="text-sm text-pine-600">{r.running ? 'Scanning now' : 'Never'}</span>}</td>
             <td className={`${td} text-right`}>
-              <OpenLink href={`/app/${org}/projects/${r.id}`} name={r.name} label={r.lastScanAt ? 'Open project' : 'Run first scan'} />
+              <OpenLink href={`/app/${org}/projects/${r.id}`} name={r.name} label={r.lastScanAt ? 'View results' : 'Run first scan'} />
             </td>
           </tr>
         ))}

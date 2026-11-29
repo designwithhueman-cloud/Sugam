@@ -22,6 +22,10 @@ import { EmptyNote } from '@/components/dashboard/Tables.tsx';
 import { ScreenshotCrop } from '@/components/report/ScreenshotCrop.tsx';
 import { LEVELS } from '@/lib/levels.ts';
 import { cn } from '@/lib/utils.ts';
+import { ScanProgress } from '@/components/ScanProgress.tsx';
+import { ChangesPanel } from '@/components/dashboard/ChangesPanel.tsx';
+import { projectChanges, journeySummary, scanStates } from '@/lib/project-results.ts';
+import { pageLabel } from '@/lib/overview.ts';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Project overview | Avara' };
@@ -29,7 +33,7 @@ const PILLAR_ICON = { visual: Contrast, voice: Mic, keyboard: Keyboard, screen_r
 const h2 = 'text-[1.375rem] font-semibold tracking-tight text-ink';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export default async function ProjectOverview({ params }: { params: Promise<{ org: string; projectId: string }> }) {
+export default async function ProjectOverview({ params }: { params: Promise<{ org: string; projectId: string }> }) {   // ?scan=<id> is where a one-URL scan lands while it runs
   const { org, projectId } = await params;
   const user = await requireUser(`/app/${org}/projects/${projectId}`);
   const [pa, oa] = await Promise.all([projectAccess(user, projectId), orgForSlug(user, org)]); if (!pa || !oa) notFound();
@@ -44,6 +48,8 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
   const items = view ? [...(view.primary ? [view.primary] : []), ...view.others] : [];
   const fixes = items.filter((i) => i.level !== 'review').slice(0, 3);
   const t = view?.board.totals; const recommended = t ? t.critical + t.high + t.medium : 0;
+  const [changes, journeys, states] = await Promise.all([s.latest ? projectChanges(s.latest.id) : null, journeySummary(p.id), scanStates(p.id)]);
+  const brokenJourneys = journeys.filter((j) => j.status === 'failed' || j.status === 'blocked' || j.status === 'error');
   const reportHref = s.latest ? `/scans/${s.latest.id}` : `${base}/scanner`;
   // The widths this scan was captured at, from the scan itself (scans made before the 390px phone say 320px).
   const full = report ? report.viewports.filter((v) => v.viewport !== 'narrow').map((v) => v.viewportWidth) : []; const narrow = report?.viewports.find((v) => v.viewport === 'narrow')?.viewportWidth;
@@ -61,7 +67,20 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
 
       <div className="mb-6"><ReadinessBanner r={readiness} compact href={`${base}/ready`} /></div>
 
-      {!s.latest || !view ? (
+      {states.running && (
+        <Panel aria-labelledby="run-h" className="mb-6 p-5 sm:p-7" data-testid="scan-running">
+          <h2 id="run-h" className={cn(h2, '[overflow-wrap:anywhere]')}>Scanning {states.running.url}</h2>
+          <p className="mt-1 text-pine-700">The results appear here as soon as the scan finishes.</p>
+          <div className="mt-4"><ScanProgress id={states.running.id} url={states.running.url} /></div>
+        </Panel>)}
+      {states.failed && !states.running && (
+        <div role="alert" data-testid="scan-failed" className="mb-6 rounded-2xl border border-[#f1b8a8] bg-[#fde7e1] p-5 text-[#7a1f0b]">
+          <h2 className="text-lg font-semibold">The last scan could not finish</h2>
+          <p className="mt-1">{states.failed.error?.message ?? 'The scan failed.'}{s.latest ? ' The results below are from the last scan that finished.' : ''}</p>
+          <Link href={`${base}/scanner`} className={cn(btnOutline, 'mt-3')}>Try again</Link>
+        </div>)}
+
+      {!s.latest || !view ? (states.running ? null :
         <Panel aria-labelledby="none-h" className="p-5 sm:p-7">
           <h2 id="none-h" className={h2}>No scans yet</h2>
           <p className="mt-1 max-w-2xl text-pine-700">Run the first scan of {p.liveUrl || p.stagingUrl || 'this site'}. Its most important fixes, and what changed since the scan before, show up here.</p>
@@ -72,8 +91,21 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
           <Stat accent="border-t-[#c9c4b8]" label="Score" value={s.score?.score != null ? String(s.score.score) : 'Not scored'} note={s.score?.score == null ? (s.score?.reason ?? '') : s.change?.delta != null ? `${s.change.delta >= 0 ? '+' : ''}${s.change.delta} since the last scan` : 'No earlier score'} small={s.score?.score == null} />
           <Stat accent="border-t-[#e0623a]" label="Recommended fixes" value={String(recommended)} note={t ? [t.critical && `${t.critical} critical`, t.high && `${t.high} before launch`, t.medium && `${t.medium} to improve`].filter(Boolean).join(' · ') || 'Nothing to fix' : ''} />
           <Stat accent="border-t-[#7c5cf0]" label="Observations" value={String(t?.review ?? 0)} note="Worth a look. A person decides; they never count as failures." />
-          <Stat accent="border-t-[#2f9e6a]" label="Since the last scan" value={s.change ? `${s.change.resolved} fixed` : '–'} note={s.change ? `${s.change.introduced} new since the scan before` : 'Needs two scans of the same site'} />
+          <Stat accent="border-t-[#2f9e6a]" label="Since the last check" value={changes?.state === 'compared' ? `${changes.fixed.length} fixed` : changes?.state === 'baseline' ? 'Baseline' : '–'} note={changes?.state === 'compared' ? `${changes.new.length} new · ${changes.unverified.length} could not verify` : changes?.state === 'baseline' ? 'First scan of this page. Changes show after the next one.' : ''} />
         </dl>
+
+        <ChangesPanel changes={changes} pageLabel={pageLabel(s.latest)} />
+
+        <Panel aria-labelledby="jr-h" className="mt-6 p-5 sm:p-7" data-testid="journeys-summary">
+          <h2 id="jr-h" className={h2}>Journeys</h2>
+          <p className="mt-1 text-sm text-pine-600">Journey results are separate from the page score: a high score does not mean a visitor can finish the task.</p>
+          {journeys.length === 0 ? <p className="mt-3 text-pine-700">No journeys saved yet. <Link href={`${base}/flows`} className="font-semibold text-ink underline underline-offset-4">Find the journeys on this site</Link> to check that visitors can finish the task.</p>
+            : (<>
+              <p className="mt-3 text-lg font-semibold text-ink" data-testid="journeys-line">{journeys.filter((j) => j.status === 'passed').length} of {journeys.length} passing{brokenJourneys.length ? ` · ${brokenJourneys.length} broken` : ''}</p>
+              <ul className="mt-2 space-y-1 text-[15px]">{journeys.slice(0, 4).map((j) => <li key={j.id} data-testid="journey-row" data-status={j.status}><span className="font-semibold text-ink">{j.name}</span>: {j.newlyBroken ? 'newly broken' : j.status === 'never' ? 'not run yet' : j.status}</li>)}</ul>
+              <Link href={`${base}/flows`} className={cn(btnOutline, 'mt-3')}>Open journeys</Link>
+            </>)}
+        </Panel>
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <Panel aria-labelledby="ff-h" className="p-5 sm:p-7">
@@ -153,6 +185,8 @@ function FixRow({ it, n, href, lead }: { it: Item; n: number; href: string; lead
           <h3 className={cn('mt-2 font-semibold leading-snug tracking-tight text-ink', lead && it.shot ? 'text-xl sm:text-2xl' : 'text-lg')}><Link href={href} className="underline-offset-4 hover:underline">{it.title}</Link></h3>
           {it.location && <p className="mt-1 text-[15px] text-pine-700">{it.location}</p>}
           {lead && it.sentence && <p className="mt-2 max-w-2xl text-[15px] text-[#3d3654]">{it.sentence}</p>}
+          {lead && it.members[0]?.affects && <p className="mt-2 text-[15px] text-[#3d3654]" data-testid="lead-affects"><span className="font-semibold">Who it affects:</span> {it.members[0].affects}</p>}
+          {lead && <p className="mt-1 text-[15px] text-[#3d3654]" data-testid="lead-next"><span className="font-semibold">Next:</span> <Link href={href} className="font-semibold text-ink underline underline-offset-4">open the fix</Link>, apply it in your builder, then run a new scan.</p>}
         </div>
       </div>
       {lead && it.shot && <div className={cn('justify-self-center', phone ? 'w-full max-w-[12rem]' : 'w-full')}><ScreenshotCrop shot={it.shot} /></div>}

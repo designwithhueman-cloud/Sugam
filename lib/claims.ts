@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cookies } from 'next/headers';
-import { and, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb, schema } from './db/index.ts';
 
 const COOKIE = 'sugam_claims';
@@ -32,6 +32,9 @@ export async function claimForUser(userId: string) {
   if (!ids.length) return;
   const db = await getDb();
   await db.update(schema.scans).set({ createdBy: userId }).where(and(inArray(schema.scans.id, ids), isNull(schema.scans.createdBy), isNull(schema.scans.projectId)));
+  // Each claimed scan joins the project already tracking its site (or a new one, if the plan has room). Idempotent: a scan with a project is skipped.
+  const { attachScanToProject } = await import('./sites.ts');
+  for (const s of await db.select({ id: schema.scans.id, url: schema.scans.url, projectId: schema.scans.projectId }).from(schema.scans).where(and(inArray(schema.scans.id, ids), eq(schema.scans.createdBy, userId), isNull(schema.scans.projectId)))) await attachScanToProject({ id: userId }, s).catch(() => {});
   (await cookies()).delete(COOKIE);
 }
 export async function isClaimed(scanId: string) { return (await claimedScanIds()).includes(scanId); }
