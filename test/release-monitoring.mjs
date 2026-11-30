@@ -81,12 +81,12 @@ check('…and it sends nothing: no recovery, no second failure alert', accepted(
 pub.state.mode = 'broken-calendar'; await listen(pub, PUB);
 
 // ================= a passing PREVIEW cannot close the PRODUCTION incident; same pinned version on both sides =================
-prev.state.mode = 'ok'; await api('POST', `/api/flows/${FLOW}/watch`, { action: 'pause' }); await sleep(3500);   // a manual comparison does not wait for a busy worker, so the schedule is paused while it runs
+prev.state.mode = 'ok';   // monitoring stays active: a manual comparison that meets a scheduled run waits for the worker (see test/compare-busy.mjs)
 let cmp = { status: 0 };
  await until(async () => { cmp = await api('POST', `/api/flows/${FLOW}/comparisons`); return cmp.status === 202; }, 60000, 300); const cmpDone = await until(async () => { const l = (await api('GET', `/api/flows/${FLOW}/comparisons`)).body?.comparisons?.[0]; return l?.status === 'done' ? l : null; }, 90000);
 check('a manual comparison ran: published is broken, preview is fine', cmp.status === 202 && cmpDone?.verdict === 'passing_on_preview', JSON.stringify({ status: cmp.status, v: cmpDone?.verdict }));
 check('both sides ran the same pinned version and the same assertions', cmpDone.published.version === cmpDone.preview.version && JSON.stringify(cmpDone.published.result.steps.map((s) => s.assertions.map((a) => a.assertion))) === JSON.stringify(cmpDone.preview.result.steps.map((s) => s.assertions.map((a) => a.assertion))));
-await sleep(1500); const still = (await inc('production', 'open'))[0]; await api('POST', `/api/flows/${FLOW}/watch`, { action: 'resume' });
+await sleep(1500); const still = (await inc('production', 'open'))[0];
 check('the preview’s success did NOT close the production incident, and no recovery alert was sent', still?.id === opened.id && still.status === 'open' && accepted('journey.recovered').length === 0 && (await inc('preview')).length === 0);
 
 // ================= restoration: exactly one recovery alert, linked to the original failure =================

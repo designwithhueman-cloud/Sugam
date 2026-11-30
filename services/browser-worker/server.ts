@@ -22,7 +22,7 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => { cons
 
 http.createServer(async (req, res) => {
   try {
-    if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, ...stats });
+    if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, busy: running > 0, ...stats });
     if (req.method !== 'POST' || (req.url !== '/run' && req.url !== '/discover')) return send(res, 404, { error: 'Not found.' });
     if (!authorised(req.headers.authorization)) return send(res, 401, { error: 'Unauthorised.' });
     if (Number(req.headers['content-length'] ?? 0) > MAX_BODY) return send(res, 413, { error: 'The flow is too large.' });

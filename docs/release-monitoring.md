@@ -31,7 +31,11 @@ An alert carries the journey and version, environment, the release id when known
 ## Tests
 - `test/incidents.mjs`: every label, versions and environments kept apart, a race of eight failures and eight passes, parked alerts, retry, a restart in the middle of a send.
 - `test/release-monitoring.mjs`: watch a healthy journey, a scheduled run catches a planted break, repeated failure, a rejected delivery and an app restart produce exactly one failure alert, an inconclusive run keeps the incident open, a passing preview cannot close the production incident, restoration produces exactly one recovery alert, pause and resume, release ids from the deployment webhook.
+- `test/compare-busy.mjs`: with monitoring active, a manual Compare that meets a scheduled run waits on the worker (the same bounded wait deployment comparisons use) and both finish once: same comparison id and pinned version, no duplicate comparison, no duplicate run records, no incident, no alert. When the wait expires the comparison says "Worker busy — comparison could not finish.", records no outcome and sends no alert.
 - `npm run reliability`: see `docs/reliability-gate.md`.
+
+## A manual Compare and a busy worker
+The worker runs one job at a time. A manual Compare no longer refuses because a scheduled check is running, and it waits for a busy worker like a deployment comparison does (`DEPLOY_BUSY_WAIT_MS` between tries, `DEPLOY_BUSY_TRIES` tries, about a minute by default). If the wait expires, the comparison keeps its id and pinned version, is shown as "Worker busy — comparison could not finish.", and nothing is judged: no outcome, incident or alert. A half that already ran before the other one timed out is not recorded either. Two clicks on Compare for the same flow are still refused (409) while one comparison is running.
 
 ## Not built
 Alerts go to one webhook only (no email, Slack app or SMS). The deployment-token creation has no screen yet. Real-release evidence does not exist: no real deployment has been run.
