@@ -3,13 +3,13 @@
 // the pipeline (grounding, ratings, saving, plan gating, fixes, no extra calls), not the quality of a real model's judgement.
 // Server: GEMINI_STUB=review GEMINI_STUB_LOG=<file> NODE_OPTIONS="--import ./test/support/gemini-stub.mjs" AVARA_AI=on AVARA_AI_PROVIDER=gemini
 //         GEMINI_API_KEY=stub ALLOW_PRIVATE_HOSTS=127.0.0.1:4200 next start -p 3301      Run: node test/ai-review-server.mjs http://127.0.0.1:3301 <log>
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 import fs from 'node:fs';
 const [base, log] = [process.argv[2] || 'http://127.0.0.1:3301', process.argv[3]]; const F = 'http://127.0.0.1:4200/review/';
 const results = []; const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const b = await chromium.launch({ channel: 'chrome' });
-async function signIn(file) { const t = fs.readFileSync(file, 'utf8'); const ctx = await b.newContext(); const p = await ctx.newPage(); await p.goto(base + '/login'); await p.fill('input[type=email]', t.match(/Email: (\S+)/)[1]); await p.fill('input[type=password]', t.match(/Password: (\S+)/)[1]); await p.locator('input[type=password]').evaluate((e) => e.form.requestSubmit()); await p.waitForURL('**/app**', { timeout: 30000 }); return { ctx, p }; }
+async function signIn(file) { const t = fs.readFileSync(file, 'utf8'); const ctx = await b.newContext(); await openDetails(ctx); const p = await ctx.newPage(); await p.goto(base + '/login'); await p.fill('input[type=email]', t.match(/Email: (\S+)/)[1]); await p.fill('input[type=password]', t.match(/Password: (\S+)/)[1]); await p.locator('input[type=password]').evaluate((e) => e.form.requestSubmit()); await p.waitForURL('**/app**', { timeout: 30000 }); return { ctx, p }; }
 async function scan(ctx, page) {
   const { id } = await (await ctx.request.post(base + '/api/scans', { headers: { origin: base }, data: { url: F + page } })).json();
   for (let i = 0; i < 400; i++) { const s = await (await ctx.request.get(`${base}/api/scans/${id}`)).json(); if (s.status === 'failed') throw new Error(`${page}: ${JSON.stringify(s.error)}`); if (s.status === 'completed' && !s.aiPending) break; await new Promise((r) => setTimeout(r, 1000)); }

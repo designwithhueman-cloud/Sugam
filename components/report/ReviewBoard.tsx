@@ -253,9 +253,11 @@ function LockedFindings({ summary }: { summary: PageSummary }) {
 
 function CategorySummary({ summary, onPick, locked, aiReview }: { summary: PageSummary; onPick: (boardLabel: string) => void; locked: boolean; aiReview?: AiReview | null }) {
   const aiOf = new Map((aiReview?.categories ?? []).map((c) => [c.category, c]));
+  const Wrap = locked ? 'section' : 'details';   // paid: the category tabs below already show each score, so this table is on demand
   return (
-    <section aria-labelledby="catsum-h" className="mt-10" data-testid="category-summary">
-      <h2 id="catsum-h" className="text-3xl font-semibold tracking-tight text-ink">Categories by confirmed issues</h2>
+    <Wrap aria-labelledby="catsum-h" className="mt-10" data-testid="category-summary">
+      {locked ? <h2 id="catsum-h" className="text-3xl font-semibold tracking-tight text-ink">Categories by confirmed issues</h2>
+        : <summary id="catsum-h" className="min-h-11 cursor-pointer text-xl font-semibold tracking-tight text-ink">All nine categories: scores, rules and reasons</summary>}
       <p className="mt-1 text-base text-neutral-700">Highest first. Each category is scored from its built-in checks. Where the evidence is not enough, it says “Couldn’t score” and why.{aiReview ? ' The AI review rates each category separately and never changes the score.' : locked ? ' Creator and Agency add an AI-assisted review of every category.' : ''}</p>
       <div aria-hidden className="mt-5 hidden grid-cols-[2rem_minmax(0,1fr)_8rem_7rem_7rem] gap-x-3 px-5 pb-2 text-sm font-semibold uppercase tracking-[0.1em] text-neutral-600 sm:grid"><span /><span>Category</span><span className="text-right">Score</span><span className="text-right">Issues</span><span className="text-right">Scored rules</span></div>
       <ol className="mt-2 divide-y divide-black/10 overflow-hidden rounded-[1.5rem] bg-white ring-1 ring-black/10 sm:mt-0">
@@ -279,7 +281,7 @@ function CategorySummary({ summary, onPick, locked, aiReview }: { summary: PageS
             </dl>
           </li>))}
       </ol>
-    </section>
+    </Wrap>
   );
 }
 
@@ -292,6 +294,8 @@ export function ReviewBoard({ board, primary, lead, items, shots, locked, domain
   const hero = pool[0] ?? null; const rest = shown.filter((i) => i !== hero); const leadRow = !!leadShown && hero !== leadShown;
   const [heroOpen, setHeroOpen] = React.useState(false); const [open, setOpen] = React.useState<Set<string>>(new Set());
   React.useEffect(() => setHeroOpen(false), [cat, lvl]);
+  // A category on the project Overview links here with ?category=<its name>: open on that tab.
+  React.useEffect(() => { const want = new URLSearchParams(window.location.search).get('category'); if (want && board.cats.some((c) => c.label === want)) { setCat(want); requestAnimationFrame(() => document.getElementById('issues-h')?.scrollIntoView({ block: 'start' })); } }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const showPreview = !locked && shots.length > 0;
   const ov = board.overall; const t = summary ? summary.severity : board.totals;   // the summary counts every item, also on Free where the items are withheld

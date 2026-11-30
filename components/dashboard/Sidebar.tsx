@@ -2,7 +2,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Layers, BarChart3, Lock, Settings, ChevronDown, LogOut, Menu, X, Check, Plus, Table2, ScanSearch, GitCompare, LayoutDashboard, Workflow, ShieldCheck, Rocket } from 'lucide-react';
+import { Home, Layers, BarChart3, Lock, Settings, ChevronDown, LogOut, Menu, X, Check, Plus, Table2, LayoutDashboard, Rocket } from 'lucide-react';
 import { logoutAction } from '@/app/actions.ts';
 import { cn } from '@/lib/utils.ts';
 import { Wordmark } from '@/components/landing/Header.tsx';
@@ -34,12 +34,9 @@ export function Sidebar({ org, orgName, planName, free = false, workspaces, site
     { href: `${root}/projects`, label: 'Client projects', icon: Layers, on: path === `${root}/projects` },
   ];
   const project: Item[] = site ? [
+    // The project's own views are the tabs at the top of each page; the sidebar does not list them a second time.
+    { href: pb, label: 'Project results', icon: LayoutDashboard, on: path.startsWith(pb) && !path.startsWith(`${pb}/ready`), sub: true },
     { href: `${pb}/ready`, label: 'Ready to launch?', icon: Rocket, on: path.startsWith(`${pb}/ready`), sub: true },
-    { href: pb, label: 'Overview', icon: LayoutDashboard, on: path === pb, sub: true },
-    { href: `${pb}/page-security`, label: free ? 'Findings' : 'Page & security', icon: ShieldCheck, on: ['/page-security', '/reports', '/launch-check'].some((x) => path.startsWith(pb + x)), sub: true },
-    ...(free ? [] : [{ href: `${pb}/flows`, label: 'Journeys', icon: Workflow, on: path.startsWith(`${pb}/flows`), sub: true }]),
-    { href: `${pb}/history`, label: 'History', icon: GitCompare, on: path.startsWith(`${pb}/history`) || path.startsWith(`${pb}/compare`), sub: true },
-    { href: `${pb}/scanner`, label: 'Run a scan', icon: ScanSearch, on: path.startsWith(`${pb}/scanner`), sub: true },
   ] : [];
   const shared: Item = { href: `${root}/shared`, label: 'Shared reports', icon: BarChart3, on: path.startsWith(`${root}/shared`) };
   const personal: Item = { href: `${root}/quick-scans`, label: 'Quick scans', icon: Lock, on: path.startsWith(`${root}/quick-scans`) };

@@ -26,8 +26,10 @@ export function LaunchChecks({ launch }: { launch: NonNullable<LaunchReport> }) 
   return (
     <section aria-labelledby="launch-h" className="px-5 pb-16 sm:px-10" data-testid="launch-checks">
       <div className="mx-auto max-w-7xl rounded-[1.75rem] border border-black/10 bg-white p-5 sm:p-7">
-        <h2 id="launch-h" className="text-2xl font-semibold tracking-tight text-ink">Launch checks</h2>
-        <p className="mt-1 max-w-3xl text-base text-neutral-800">{open ? `${open} of ${launch.lines.length} checks are worth a look.` : `None of the ${launch.lines.length} checks needs a look.`} {launch.note}</p>
+        <details>
+        <summary className="min-h-11 cursor-pointer"><h2 id="launch-h" className="inline text-xl font-semibold tracking-tight text-ink">Launch checks</h2>
+          <span className="ml-3 text-base text-neutral-800">{open ? `${open} of ${launch.lines.length} worth a look` : `none of ${launch.lines.length} needs a look`}</span></summary>
+        <p className="mt-1 max-w-3xl text-sm text-neutral-700">{launch.note}</p>
         {/* Phones: one card per check, both widths stacked (a wide table would push the page sideways). */}
         <ul className="mt-4 space-y-3 md:hidden">{launch.lines.map((l) => (
           <li key={l.entry} className="rounded-xl border border-black/10 p-3" data-testid="launch-line" data-entry={l.entry}>
@@ -47,6 +49,7 @@ export function LaunchChecks({ launch }: { launch: NonNullable<LaunchReport> }) 
               </tr>))}</tbody>
           </table>
         </div>
+        </details>
       </div>
     </section>
   );

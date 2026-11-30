@@ -3,7 +3,7 @@
 // process (the same server.ts the Docker image runs; no container, so no isolation limits apply), and the app on a copy of the seeded database.
 // Run: node test/flow-ui-baseline.mjs   (needs a build and .data/test-snapshot; run `npm run test:all` once to create it)
 import { spawn } from 'node:child_process'; import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const results = []; const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const SITE = 4210, WORKER = 18096, APP = 3392, TOKEN = 'flow-ui-token-' + Math.random().toString(36).slice(2, 12);
 let broken = false, blockedAct = false, executed = 0;
@@ -20,7 +20,7 @@ procs.push(spawn('node', ['--experimental-strip-types', 'services/browser-worker
 procs.push(spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(APP)], { env: { ...process.env, PGLITE_DIR: path.join(dir, 'db'), WORKER_URL: `http://127.0.0.1:${WORKER}`, WORKER_TOKEN: TOKEN, ALLOW_PRIVATE_HOSTS: ALLOW, AVARA_AI: 'off' }, stdio: 'ignore' }));
 check('the worker and the app started', (await up(`http://127.0.0.1:${WORKER}/health`)) && (await up(`http://127.0.0.1:${APP}/login`)));
 
-const creds = fs.readFileSync('.data/test-account.txt', 'utf8'); const browser = await chromium.launch({ channel: 'chrome' }); const p = await (await browser.newContext({ viewport: { width: 1280, height: 1000 } })).newPage();
+const creds = fs.readFileSync('.data/test-account.txt', 'utf8'); const browser = await chromium.launch({ channel: 'chrome' }); const p = await (await browser.newContext({ viewport: { width: 1280, height: 1000 } })).newPage(); await openDetails(p);
 await p.goto(`http://127.0.0.1:${APP}/login`); await p.fill('input[type=email]', creds.match(/Email: (\S+)/)[1]); await p.fill('input[type=password]', creds.match(/Password: (\S+)/)[1]); await p.locator('input[type=password]').press('Enter'); await p.waitForURL(/\/app/, { timeout: 30000 });
 const slug = snap.slugs.agency; await p.goto(`http://127.0.0.1:${APP}/app/${slug}/projects/${snap.projects.agency}/flows`);
 const flow = { name: 'Visitor reaches sign-up', startUrl: `http://127.0.0.1:${SITE}/`, steps: [{ id: 'click-get-started', action: 'click', selector: '#go', expect: [{ type: 'url_contains', value: '/signup' }, { type: 'visible', selector: '#signup-title' }] }] };

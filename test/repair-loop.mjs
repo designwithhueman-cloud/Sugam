@@ -5,10 +5,10 @@
 //   version plus one adjacent journey that worked: not fixed -> "Target still failing"; fixed but a link the neighbour needs was removed -> "Adjacent journey newly failing"; fixed properly ->
 //   "Target fixed" and "Adjacent journey still works". A double press does not start two, a busy worker ends as "Worker busy — verification could not finish." (nothing judged), a restart
 //   interrupts and one press starts exactly one new verification. Free has no journey verification; builder choice is for project members only.
-//   The same loop works on a saved flow under "Your flows": the failed Pricing flow explains itself, offers the fix, and Verify repair compares with the original failure and the saved Contact flow.
+//   The same loop works on a saved flow on the saved journey itself: the failed Pricing flow explains itself, offers the fix, and Verify repair compares with the original failure and the saved Contact flow.
 // Own worker, app and fixture site on a copy of the seeded database. Needs Chrome and a build. Run: node test/repair-loop.mjs  (about 8 minutes)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const { createMultiSite } = await import('../fixture/apps/multi-site.mjs');
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
@@ -34,7 +34,7 @@ const BASE = `http://127.0.0.1:${APP}`; let app; const startApp = async () => { 
 check('the app started', await startApp());
 
 const b = await chromium.launch();
-async function who(c) { const ctx = await b.newContext({ viewport: { width: 1280, height: 1100 } }); const page = await ctx.newPage(); await page.goto(BASE + '/login'); await page.fill('input[type=email]', c.email); await page.fill('input[type=password]', c.pw); await page.locator('input[type=password]').press('Enter'); await page.waitForURL(/\/app/, { timeout: 30000 }); return { ctx, page }; }
+async function who(c, { closed = false } = {}) { const ctx = await b.newContext({ viewport: { width: 1280, height: 1100 } }); if (!closed) await openDetails(ctx); const page = await ctx.newPage(); await page.goto(BASE + '/login'); await page.fill('input[type=email]', c.email); await page.fill('input[type=password]', c.pw); await page.locator('input[type=password]').press('Enter'); await page.waitForURL(/\/app/, { timeout: 30000 }); return { ctx, page }; }
 const api = async (u, method, p, data, headers = {}) => { const r = await u.ctx.request.fetch(BASE + p, { method, headers: { origin: BASE, 'content-type': 'application/json', ...headers }, ...(data !== undefined ? { data } : {}) }); return { status: r.status(), body: await r.json().catch(() => null) }; };
 const checkOf = async (u, scanId) => (await api(u, 'GET', `/api/scans/${scanId}/journey-check`)).body?.check ?? null;
 const finished = (u, scanId, ms = 300000) => until(async () => { const c = await checkOf(u, scanId); return c && ['done', 'skipped'].includes(c.status) ? c : null; }, ms);
@@ -45,10 +45,11 @@ const builders = (u, pid) => api(u, 'GET', `/api/projects/${pid}/builder`).then(
 
 // ================= 1. a healthy scan, then the owner approves Pricing and says what success means =================
 const C = await who(creds('.data/test-site.txt')); const PID = snap.projects.site; const slugC = snap.slugs.site;
-await submit(C.page); await C.page.waitForURL(/\/projects\/[0-9a-f-]{36}\?scan=/, { timeout: 60000 }); const sc1 = idFromUrl(C.page.url()); const projC = C.page.url().replace(/\?.*/, '');
+await submit(C.page); await C.page.waitForURL(/\/projects\/[0-9a-f-]{36}\?scan=/, { timeout: 60000 }); const sc1 = idFromUrl(C.page.url()); const projC = C.page.url().replace(/\?.*/, ''); const J = projC + '/flows';   // verdicts are on the Overview; the fix and Verify repair open on Journeys
 await C.page.locator('[data-testid=auto-journey][data-status=done]').waitFor({ timeout: 300000 }); const c1 = await checkOf(C, sc1);
+await C.page.goto(J); await C.page.getByTestId('aj-journey').first().waitFor({ timeout: 60000 });
 check('a healthy site: every journey Works, so nothing offers a repair', c1.journeys.length === 5 && c1.journeys.every((x) => x.verdict === 'works') && (await C.page.getByTestId('aj-repair').count()) === 0);
-await C.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first().getByTestId('aj-watch').click(); await C.page.getByTestId('aj-watching').first().waitFor({ timeout: 30000 });
+await C.page.getByTestId('aj-journey').filter({ has: C.page.getByTestId('aj-goal').filter({ hasText: /pricing/i }) }).first().getByTestId('aj-watch').click(); await C.page.getByTestId('aj-watching').first().waitFor({ timeout: 30000 });
 const flow = (await api(C, 'GET', `/api/projects/${PID}/flows`)).body.flows[0];
 const v2 = await api(C, 'POST', `/api/flows/${flow.id}/versions`, { success: [{ type: 'url_contains', value: '/pricing' }, { type: 'text_contains', text: PLAN_SENTENCE }], note: 'The pricing page must say its plan sentence' });
 const contactTitle = c1.journeys.find((x) => x.journey.purpose === 'contact').journey.title;
@@ -62,7 +63,13 @@ await submit(C.page); await C.page.waitForURL(/\/projects\/[0-9a-f-]{36}\?scan=/
 await C.page.locator('[data-testid=auto-journey][data-status=done]').waitFor({ timeout: 300000 }); const c2 = await checkOf(C, sc2); const P = ofPurpose(c2, 'pricing'); const KEY = P.key;
 check('Find: Pricing is Broken and every other journey Works', P.verdict === 'broken' && c2.journeys.filter((x) => x.verdict === 'works').length === 4, c2.journeys.map((x) => `${x.journey.purpose}:${x.verdict}`).join());
 check('Find: the approved version (2) was the one replayed, and its success condition is the expected result', P.approvedVersion === 2 && P.expected.some((e) => e.includes(PLAN_SENTENCE)), JSON.stringify(P.expected));
-await C.page.reload(); const card = C.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first(); await card.getByTestId('aj-repair').waitFor({ timeout: 60000 });
+// the Overview names the one problem and its link opens that journey; nothing else on Journeys is open until asked for
+const Q = await who(creds('.data/test-site.txt'), { closed: true }); await Q.page.goto(projC); await Q.page.getByTestId('top-problem').getByTestId('view-fix').waitFor({ timeout: 60000 });
+check('Find: the Overview shows one problem (the broken journey) and no repair panel of its own', /Pricing/i.test(await Q.page.getByTestId('top-problem').innerText()) && (await Q.page.getByTestId('aj-repair').count()) === 0);
+await Q.page.getByTestId('top-problem').getByTestId('view-fix').click(); await Q.page.waitForURL(/flows\?journey=/); await Q.page.getByTestId('aj-repair').waitFor({ state: 'visible', timeout: 60000 });
+check('Find: "View failed step" opens only that journey, with its fix', (await Q.page.locator('[data-testid=aj-journey] > details[open]').count()) === 1 && (await Q.page.locator('[data-testid=aj-repair]:visible').count()) === 1);
+await Q.ctx.close();
+await C.page.goto(J); const card = C.page.getByTestId('aj-journey').filter({ has: C.page.getByTestId('aj-goal').filter({ hasText: /pricing/i }) }).first(); await card.getByTestId('aj-repair').waitFor({ timeout: 60000 });
 check('Find: only the broken journey offers a repair', (await C.page.getByTestId('aj-repair').count()) === 1 && (await card.getByTestId('aj-verdict').innerText()) === 'Broken');
 const why = await card.getByTestId('aj-why-text').innerText();
 check('Why: the failed condition is named in plain words, with what the page said instead', P.failure?.kind === 'missing_text' && why.includes(PLAN_SENTENCE) && /did not/.test(why) && /Plans are coming soon/.test(await card.getByTestId('aj-repair').innerText()), why.slice(0, 200));
@@ -83,13 +90,13 @@ await card.getByTestId('aj-builder-project').click(); await card.getByTestId('aj
 await pickTool('cursor');
 const bs = await builders(C, PID);
 check('per project and per finding: the project default is Next.js, and this journey’s own choice (Cursor) wins', bs.project === 'nextjs' && bs.findings[`journey:${KEY}`] === 'cursor');
-const C2 = await who(creds('.data/test-site.txt')); await C2.page.goto(projC); const sel2 = C2.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first();
+const C2 = await who(creds('.data/test-site.txt')); await C2.page.goto(J); const sel2 = C2.page.getByTestId('aj-journey').filter({ has: C2.page.getByTestId('aj-goal').filter({ hasText: /pricing/i }) }).first();
 await sel2.getByTestId('aj-repair').waitFor({ timeout: 60000 });
 check('a fresh browser (nothing remembered locally) opens the same journey in Cursor, saved for this journey', (await sel2.getByTestId('aj-builder').inputValue()) === 'cursor' && (await sel2.getByTestId('aj-builder-source').getAttribute('data-source')) === 'finding');
 await C2.ctx.close();
 
 // ================= 4. prove it: not fixed yet =================
-await C.page.goto(projC); const cardE = C.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first(); await cardE.getByTestId('aj-repair').waitFor({ timeout: 60000 });
+await C.page.goto(J); const cardE = C.page.getByTestId('aj-journey').filter({ has: C.page.getByTestId('aj-goal').filter({ hasText: /pricing/i }) }).first(); await cardE.getByTestId('aj-repair').waitFor({ timeout: 60000 });
 const w0 = await stats(); await cardE.getByTestId('aj-verify').click(); await cardE.getByTestId('aj-verifying').waitFor({ timeout: 30000 });
 const running = (await checkOf(C, sc2)).journeys.find((x) => x.key === KEY).repair; const dup = await api(C, 'POST', `/api/scans/${sc2}/journey-check/repair`, { journeyId: P.id, tool: 'cursor' });
 check('a second press while it runs returns the same verification and starts nothing new', running?.status === 'running' && dup.status === 200 && dup.body?.already === true && dup.body?.repairId === running.id, JSON.stringify(dup.body));
@@ -98,12 +105,13 @@ check('Verify, before the site is fixed: "Target still failing"', (await resE.ge
 check('Verify: the neighbouring journey (Contact, the next one that worked) was re-checked and still works', /Adjacent journey still works: Contact/.test(await cardE.getByTestId('aj-adjacent-result').innerText()) && (await resE.getAttribute('data-adjacent')) === 'still_passing');
 check('Verify: the approved version 2 was replayed, no discovery ran, and only this journey and its neighbour were replayed (the failed one once more to confirm it)', /approved version 2/.test(await resE.innerText()) && w1.discoveries === w0.discoveries && w1.runs - w0.runs >= 3 && w1.runs - w0.runs <= 4, `runs +${w1.runs - w0.runs}`);
 
-// ================= 4b. the same loop on a saved flow under "Your flows" (a flow whose last run failed) =================
+// ================= 4b. the same loop on a saved flow on the saved journey itself (a flow whose last run failed) =================
 const runFlow = async (id) => { await api(C, 'POST', `/api/flows/${id}/runs`); return until(async () => { const r = (await api(C, 'GET', `/api/flows/${id}/runs`)).body?.runs?.[0]; return r && r.status !== 'running' ? r : null; }, 180000, 1000); };
 const rp = await runFlow(flow.id); const rc = await runFlow(flowC.id); await idle();
 check('(setup) the saved Pricing flow fails its run on the changed site and the saved Contact flow passes', rp?.status === 'failed' && rc?.status === 'passed', `${rp?.status}/${rc?.status}`);
 const FP = await C.ctx.newPage(); await FP.goto(projC + '/flows'); const rowP = FP.getByTestId('flow-row').filter({ has: FP.locator('p.truncate', { hasText: flow.name }) }); const rowC = FP.getByTestId('flow-row').filter({ has: FP.locator('p.truncate', { hasText: flowC.name }) });
-await rowP.getByTestId('aj-repair').waitFor({ timeout: 60000 });
+const openRow = async () => { await rowP.getByRole('button', { name: /^(Why and how to fix|Last result)$/ }).first().click(); };
+await openRow(); await rowP.getByTestId('aj-repair').waitFor({ timeout: 60000 });
 const fwhy = await rowP.getByTestId('aj-why-text').innerText();
 check('Saved flow: the failed run is explained in plain words, and only the failed flow offers a fix', fwhy.includes(PLAN_SENTENCE) && /did not/.test(fwhy) && (await rowC.getByTestId('aj-repair').count()) === 0 && (await FP.getByTestId('flow-fix').count()) === 1, fwhy.slice(0, 160));
 check('Saved flow: the fix opens in the project’s tool (Next.js) and names the sentence to restore', (await rowP.getByTestId('aj-builder').inputValue()) === 'nextjs' && (await rowP.getByTestId('aj-builder-source').getAttribute('data-source')) === 'project' && (await rowP.getByTestId('aj-fix-code').innerText()).includes(`<h1>${PLAN_SENTENCE}</h1>`));
@@ -115,7 +123,7 @@ check('Saved flow, site still broken: "Target still failing"; the saved Contact 
 // ---- acceptance: changing the assertion must never silently turn the original failure into a pass ----
 const v3 = await api(C, 'POST', `/api/flows/${flow.id}/versions`, { success: [{ type: 'url_contains', value: '/pricing' }], note: 'loosened after the failure' });
 check('(setup) after the failure the owner loosens what success means: the page no longer has to say its plan sentence (version 3)', v3.status === 201 && v3.body.version === 3, JSON.stringify(v3.body));
-await FP.reload(); await rowP.getByTestId('aj-verify').click(); await rowP.locator('[data-testid=aj-repair-result][data-outcome=not_fixed]').filter({ has: FP.getByTestId('aj-assertion-changed') }).waitFor({ timeout: 240000 }); await idle();
+await FP.reload(); await openRow(); await rowP.getByTestId('aj-verify').click(); await rowP.locator('[data-testid=aj-repair-result][data-outcome=not_fixed]').filter({ has: FP.getByTestId('aj-assertion-changed') }).waitFor({ timeout: 240000 }); await idle();
 const loose = await rowP.getByTestId('aj-repair-result').innerText();
 check('loosened condition: the repair is still judged against the ORIGINAL one (version 2): "Target still failing", never a pass', /Target still failing/.test(loose) && /Replayed approved version 2, the version that failed/.test(loose) && !/Target fixed/.test(loose), loose.replace(/\s+/g, ' ').slice(0, 260));
 check('loosened condition: the change is made visible (version 2 → 3) and the person is told how to check the new condition', /version 2 → 3/.test(await rowP.getByTestId('aj-assertion-changed').innerText()) && /run the journey again/.test(await rowP.getByTestId('aj-assertion-changed').innerText()));
@@ -139,19 +147,19 @@ const resG = cardE.locator('[data-testid=aj-repair-result][data-outcome=fixed_cl
 check('fixed properly: "Target fixed" and "Adjacent journey still works: Contact"', /Target fixed/.test(await cardE.getByTestId('aj-target-result').innerText()) && /Adjacent journey still works: Contact/.test(await cardE.getByTestId('aj-adjacent-result').innerText()) && /Fixed\./.test(await cardE.getByTestId('aj-repair-message').innerText()), await resG.innerText());
 check('both journeys passed first time, so each ran once', w5.runs - w4.runs === 2, `runs +${w5.runs - w4.runs}`);
 check('the original scan result is history: the card still says Broken, with the repair under it', (await cardE.getByTestId('aj-verdict').innerText()) === 'Broken');
-await C.page.reload(); await C.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first().locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]').waitFor({ timeout: 60000 });
+await C.page.reload(); await C.page.getByTestId('aj-journey').filter({ has: C.page.getByTestId('aj-goal').filter({ hasText: /pricing/i }) }).first().locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]').waitFor({ timeout: 60000 });
 check('after a refresh the latest proof is still shown, and nothing ran', (await stats()).runs === w5.runs);
 
 await rowP.getByTestId('aj-verify').click(); const fG = rowP.locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]'); await fG.waitFor({ timeout: 240000 }); await idle();
 check('Saved flow, properly fixed: "Target fixed" and "Adjacent journey still works", compared with the ORIGINAL failure (so a second press still works)', /Target fixed/.test(await rowP.getByTestId('aj-target-result').innerText()) && /Adjacent journey still works/.test(await rowP.getByTestId('aj-adjacent-result').innerText()));
-await FP.reload(); await rowP.locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]').waitFor({ timeout: 60000 });
+await FP.reload(); await openRow(); await rowP.locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]').waitFor({ timeout: 60000 });
 check('Saved flow: after a refresh the proof is still shown', true);
 const flowRuns = (await api(C, 'GET', `/api/flows/${flow.id}/runs`)).body.runs;
 check('Saved flow: its run history holds the verification runs, newest passed', flowRuns[0].status === 'passed' && flowRuns.length >= 4, flowRuns.map((r) => r.status).join());
 
 // ================= 7. a busy worker: nothing is judged =================
 site.state.slowMs = 14000; const hold = fetch(`http://127.0.0.1:${WORKER}/run`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ id: 'hold', name: 'hold', startUrl: `${URL0}slow`, steps: [{ id: 'h0', action: 'wait_for', selector: 'body', timeoutMs: 1000, expect: [] }] }) }).catch(() => null);
-await until(async () => (await stats())?.busy, 20000, 200); const cardH = C.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first(); await cardH.getByTestId('aj-verify').click();
+await until(async () => (await stats())?.busy, 20000, 200); const cardH = C.page.getByTestId('aj-journey').filter({ has: C.page.getByTestId('aj-goal').filter({ hasText: /pricing/i }) }).first(); await cardH.getByTestId('aj-verify').click();
 const resH = cardH.locator('[data-testid=aj-repair-result][data-outcome=could_not_verify]'); await resH.waitFor({ timeout: 120000 });
 check('a busy worker: "Worker busy — verification could not finish." and neither journey is judged', (await cardH.getByTestId('aj-repair-message').innerText()).includes('Worker busy — verification could not finish.') && (await cardH.getByTestId('aj-target-result').count()) === 0, await resH.innerText());
 await hold; await idle(); site.state.slowMs = 0;
@@ -160,7 +168,7 @@ await hold; await idle(); site.state.slowMs = 0;
 const before = (await checkOf(C, sc2)).journeys.find((x) => x.key === KEY).repair; const w6 = await stats();
 await cardH.getByTestId('aj-verify').click(); await cardH.getByTestId('aj-verifying').waitFor({ timeout: 30000 });
 app.kill('SIGKILL'); await sleep(1500); check('(setup) the app restarts in the middle of a verification', await startApp());
-await C.page.goto(projC); const cardR = C.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first(); await cardR.getByTestId('aj-repair').waitFor({ timeout: 60000 });
+await C.page.goto(J); const cardR = C.page.getByTestId('aj-journey').filter({ has: C.page.getByTestId('aj-goal').filter({ hasText: /pricing/i }) }).first(); await cardR.getByTestId('aj-repair').waitFor({ timeout: 60000 });
 const interrupted = (await checkOf(C, sc2)).journeys.find((x) => x.key === KEY).repair;
 check('restart: that verification is marked interrupted, nothing is running and nothing restarted by itself', interrupted.status === 'error' && /interrupted by a restart/.test(interrupted.message) && interrupted.id !== before.id && (await cardR.getByTestId('aj-verifying').count()) === 0);
 await idle(); const w7 = await stats(); await sleep(5000); check('restart: the worker is not asked to repeat the interrupted work', (await stats()).runs === w7.runs, `+${w7.runs - w6.runs} from the interrupted one`);

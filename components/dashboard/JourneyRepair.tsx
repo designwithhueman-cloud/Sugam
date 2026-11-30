@@ -7,7 +7,7 @@ import { CopyButton } from '@/components/CopyButton.tsx';
 import { TOOLS, GROUP_LABEL, toolById, type ToolGroup } from '@/lib/fix-tools.ts';
 import { repairFor, type Failure } from '@/lib/flows/journey-fix.ts';
 
-export type RepairView = { id: string; status: string; tool: string; outcome: string | null; message: string | null; flowVersion: number | null; assertionChanged: { from: number; to: number } | null; targetResult: string | null;
+export type RepairView = { startedAt?: string | Date | null; id: string; status: string; tool: string; outcome: string | null; message: string | null; flowVersion: number | null; assertionChanged: { from: number; to: number } | null; targetResult: string | null;
   adjacent: { key: string; title: string | null; result: string | null; checked: boolean } | null; targetSummary: string | null; adjacentSummary: string | null; newErrors: string[]; newFailedRequests: string[] };
 export type RepairJourney = { id: string; key: string; runId: string; journey: { title: string }; failure: Failure | null; adjacent: { key: string; title: string } | null; repair: RepairView | null; builder: { tool: string | null; source: 'finding' | 'project' | null }; observed: string | null; expected: string[] };
 const KEY = 'sugam:builder'; const wrap = '[overflow-wrap:anywhere]';
@@ -39,8 +39,7 @@ export function JourneyRepair({ scanId, projectId, j, projectTool, onChange, ver
   return (
     <div className="mt-4 space-y-4 rounded-2xl bg-[#f3fbd9] p-4 sm:p-5" data-testid="aj-repair" data-tool={tool} data-kind={f.kind}>
       <div data-testid="aj-why"><h3 className="text-base font-semibold text-ink">Why it broke</h3>
-        <p className={`mt-1 text-base text-neutral-800 ${wrap}`} data-testid="aj-why-text">{f.why}</p>
-        <p className={`mt-1 text-sm text-neutral-700 ${wrap}`}>Step: {f.step}. Expected: {f.expected.replace(/\.$/, '')}.{f.observed ? ` Observed: ${f.observed.slice(0, 160)}` : ''}</p></div>
+        <p className={`mt-1 text-base text-neutral-800 ${wrap}`} data-testid="aj-why-text">{f.why}</p></div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <label htmlFor={`jb-${j.key}`} className="text-base font-semibold text-ink">Your tool</label>
@@ -59,18 +58,22 @@ export function JourneyRepair({ scanId, projectId, j, projectTool, onChange, ver
         <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-lg font-semibold text-ink">{fx.intro}{fx.example && <span className="ml-2 rounded-full bg-white px-2.5 py-0.5 align-middle text-sm font-semibold text-[#432099]">Example</span>}</p>
           <CopyButton text={fx.copyText} label={fx.copyLabel} className="min-h-12 rounded-full border-0 bg-ink px-5 text-white hover:bg-neutral-800" /></div>
         {fx.hint && <p className={`text-base text-neutral-700 ${wrap}`}>{fx.hint}</p>}
-        {fx.text && <pre tabIndex={0} role="region" aria-label={`Prompt for ${fx.tool.name}`} data-testid="aj-fix-text" className={`max-h-80 overflow-y-auto ${pre}`}>{fx.text}</pre>}
+        {fx.text && <pre tabIndex={0} role="region" aria-label={`Prompt for ${fx.tool.name}`} data-testid="aj-fix-text" className={`max-h-40 overflow-y-auto ${pre}`}>{fx.text}</pre>}
         {fx.steps && <ol className="list-decimal space-y-1.5 rounded-xl bg-white p-4 pl-9 text-base" data-testid="aj-fix-steps">{fx.steps.map((l, i) => <li key={i} className={wrap}>{l}</li>)}</ol>}
         {fx.change && !fx.text && !fx.steps && <p className={`text-base text-neutral-800 ${wrap}`} data-testid="aj-fix-change">{fx.change}</p>}
         {fx.where && <p className={`text-base text-neutral-800 ${wrap}`} data-testid="aj-fix-where">{fx.where}</p>}
         {fx.code && <pre tabIndex={0} role="region" aria-label={fx.code.label} data-testid="aj-fix-code" className={`max-h-60 overflow-y-auto ${pre}`}>{fx.code.text}</pre>}
       </div>)}
 
+      <details>
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-ink underline underline-offset-4">Evidence and limits for the fix</summary>
+        <p className={`mb-2 mt-1 text-sm text-neutral-700 ${wrap}`}>Step: {f.step}. Expected: {f.expected.replace(/\.$/, '')}.{f.observed ? ` Observed: ${f.observed.slice(0, 160)}` : ''}</p>
       <dl className="grid gap-2 rounded-xl bg-white/70 p-3 text-sm text-neutral-800" data-testid="aj-facts">
         <div><dt className="font-semibold text-ink">Evidence from the failed run</dt><dd className={wrap} data-testid="aj-fact-evidence">{fx.facts.evidence}</dd></div>
         <div><dt className="font-semibold text-ink">What should happen</dt><dd className={wrap} data-testid="aj-fact-expected">{fx.facts.expected}</dd></div>
         <div><dt className="font-semibold text-ink">What the fix must not do</dt><dd><ul className="list-disc pl-5" data-testid="aj-fact-constraints">{fx.facts.constraints.map((c, i) => <li key={i} className={wrap}>{c}</li>)}</ul></dd></div>
       </dl>
+      </details>
 
       <div className="space-y-2 border-t border-black/10 pt-3" data-testid="aj-verify-box">
         <p className={`text-base text-neutral-800 ${wrap}`}>Apply the change and publish it. Then Avara replays “{f.journeyTitle}”{j.adjacent ? <> and re-checks “{j.adjacent.title}”, which worked in this check,</> : null} to prove it.</p>

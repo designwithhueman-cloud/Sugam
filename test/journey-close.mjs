@@ -3,7 +3,7 @@
 // run stays on the version it started with; a retried or simultaneous proposal approval makes exactly one version; changing success starts a fresh baseline.
 // Run: node test/journey-close.mjs   (needs a build and .data/test-snapshot; about 4 minutes)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const { createJourneySite } = await import('../fixture/apps/journey-site.mjs');
 const results = []; const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const SITE = 4353, WORKER = 18098, APP = 3394, TOKEN = 'journey-ui-token-' + Math.random().toString(36).slice(2, 12), ALLOW = `127.0.0.1:${SITE}`;
@@ -18,7 +18,7 @@ procs.push(spawn('node', ['--experimental-strip-types', 'services/browser-worker
 procs.push(spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(APP)], { env: { ...process.env, PGLITE_DIR: db, WORKER_URL: `http://127.0.0.1:${WORKER}`, WORKER_TOKEN: TOKEN, ALLOW_PRIVATE_HOSTS: ALLOW, AVARA_AI: 'off', FLOW_RUNS_PER_WINDOW: '60' }, stdio: 'ignore' }));
 check('the worker and the app started', (await up(`http://127.0.0.1:${WORKER}/health`)) && (await up(`http://127.0.0.1:${APP}/login`)));
 
-const base = `http://127.0.0.1:${APP}`; const creds = fs.readFileSync('.data/test-account.txt', 'utf8'); const browser = await chromium.launch({ channel: 'chrome' }); const p = await (await browser.newContext({ viewport: { width: 1280, height: 1100 } })).newPage();
+const base = `http://127.0.0.1:${APP}`; const creds = fs.readFileSync('.data/test-account.txt', 'utf8'); const browser = await chromium.launch({ channel: 'chrome' }); const p = await (await browser.newContext({ viewport: { width: 1280, height: 1100 } })).newPage(); await openDetails(p);
 await p.goto(`${base}/login`); await p.fill('input[type=email]', creds.match(/Email: (\S+)/)[1]); await p.fill('input[type=password]', creds.match(/Password: (\S+)/)[1]); await p.locator('input[type=password]').press('Enter'); await p.waitForURL(/\/app/, { timeout: 30000 });
 const pid = snap.projects.agency; await p.goto(`${base}/app/${snap.slugs.agency}/projects/${pid}/flows`);
 const api = async (method, url, data) => { const r = await p.request.fetch(base + url, { method, headers: { origin: base, 'content-type': 'application/json' }, ...(data !== undefined ? { data } : {}) }); return { status: r.status(), body: await r.json().catch(() => null) }; };

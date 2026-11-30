@@ -41,7 +41,10 @@ const get = (u) => ctx.request.get(base + u, { maxRedirects: 0 });
 const shot = await get(`/api/scans/${sid}/screenshot/desktop`); check('screenshot', paid ? shot.status() === 200 : shot.status() === 402, 'HTTP ' + shot.status());
 const exp = await get(`/api/scans/${sid}/export?format=csv`); check('CSV export', paid ? exp.status() === 200 : exp.status() === 402, 'HTTP ' + exp.status());
 const share = await ctx.request.post(`${base}/api/scans/${sid}/share`, { headers: { origin: base } }); check('share link', plan === 'agency' ? share.status() === 201 : share.status() === 402, 'HTTP ' + share.status());
-await page.goto(`${base}/scans/${sid}`); const sp = await page.locator('body').innerText();
+await page.goto(`${base}/scans/${sid}`);
+// paid: the element-level findings are one click away on the report; open them before reading the page. Free pages have no such section.
+if (paid) await page.getByTestId('all-findings').locator('summary').first().click();
+const sp = await page.locator('body').innerText();
 check('scan page', paid ? sp.includes('Every element-level finding, pinned on the full screenshot') : /page review/i.test(sp) && !sp.includes('Show on screenshot') && !sp.includes('Every finding, pinned'));
 const body = await (await get(`/scans/${sid}`)).text();
 const opened = await page.locator('[data-testid=primary] pre[aria-label="Element"]').count();

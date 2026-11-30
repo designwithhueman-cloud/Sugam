@@ -67,7 +67,7 @@ check('Free: the journeys address is kept and says journeys are part of the paid
 for (const [name, u, pid, slug] of plans.slice(1)) {
   await u.page.goto(o(slug, pid)); await u.page.getByTestId('journeys-summary').waitFor({ timeout: 30000 });
   const t = await u.page.getByTestId('project-tabs').getByRole('link').allInnerTexts();
-  check(`${name} overview: the full overview with journeys, and the tabs Overview, Page & security, Journeys, History`, t.join('|') === 'Overview|Page & security|Journeys|History' && await u.page.getByTestId('journeys-summary').isVisible(), t.join('|'));
+  check(`${name} overview: the full overview with journeys, and the tabs Overview, Findings, Journeys, History`, t.join('|') === 'Overview|Findings|Journeys|History' && await u.page.getByTestId('journeys-summary').isVisible(), t.join('|'));
   await u.page.goto(o(slug, pid, '/page-security')); await u.page.getByTestId('security-section').waitFor({ timeout: 30000 });
   check(`${name}: the page and security findings include the Launch check`, (await u.page.getByTestId('outside-plan').count()) === 0);
   await u.page.goto(o(slug, pid, '/flows'));

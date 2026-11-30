@@ -2,7 +2,7 @@
 // a repeated delivery reuses the same comparison, the five-flow cap lists what was skipped, and work accepted before a crash is finished by the next process.
 // Run: node test/deploy-trigger.mjs   (needs a build and .data/test-snapshot; about 6 minutes)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const { createJourneySite } = await import('../fixture/apps/journey-site.mjs');
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const SITE = 4357, SITEB = 4358, WORKER = 18100, APP = 3396, APP2 = 3397, TOKEN = 'deploy-ui-token-' + Math.random().toString(36).slice(2, 12), ALLOW = `127.0.0.1:${SITE},127.0.0.1:${SITEB},127.0.0.1:4359`;
@@ -18,7 +18,7 @@ const lib = (db, code) => spawnSync('node', ['--experimental-strip-types', '--in
 const FLOW = (name) => ({ name, startUrl: `http://127.0.0.1:${SITE}/`, steps: [{ id: 'open-booking', action: 'click', selector: 'a[href="/book"]', expect: [{ type: 'url_contains', value: '/book' }] }, { id: 'pick-time', action: 'click', selector: 'a[href="/book/calendar"]', expect: [{ type: 'visible', selector: '#booking-calendar' }] }] });
 const setAddresses = (db) => lib(db, `import { getDb, schema } from './lib/db/index.ts'; import { eq } from 'drizzle-orm'; const d = await getDb(); await d.update(schema.projects).set({ liveUrl: 'http://127.0.0.1:${SITE}/', stagingUrl: 'http://127.0.0.1:${SITEB}/' }).where(eq(schema.projects.id, '${pid}')); process.exit(0);`);
 const startApp = (port, db) => procs.push(spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(port)], { env: { ...process.env, PGLITE_DIR: db, WORKER_URL: `http://127.0.0.1:${WORKER}`, WORKER_TOKEN: TOKEN, ALLOW_PRIVATE_HOSTS: ALLOW, AVARA_AI: 'off', FLOW_RUNS_PER_WINDOW: '100', FLOW_COMPARISONS_PER_WINDOW: '100', DEPLOY_BUSY_WAIT_MS: '2000' }, stdio: 'ignore' })) && procs[procs.length - 1];
-const login = async (browser, base) => { const p = await (await browser.newContext({ viewport: { width: 1280, height: 1100 } })).newPage(); await p.goto(`${base}/login`); await p.fill('input[type=email]', email); await p.fill('input[type=password]', creds.match(/Password: (\S+)/)[1]); await p.locator('input[type=password]').press('Enter'); await p.waitForURL(/\/app/, { timeout: 30000 }); return p; };
+const login = async (browser, base) => { const p = await (await browser.newContext({ viewport: { width: 1280, height: 1100 } })).newPage(); await openDetails(p); await p.goto(`${base}/login`); await p.fill('input[type=email]', email); await p.fill('input[type=password]', creds.match(/Password: (\S+)/)[1]); await p.locator('input[type=password]').press('Enter'); await p.waitForURL(/\/app/, { timeout: 30000 }); return p; };
 const apiFor = (p, base) => async (method, url, data) => { const r = await p.request.fetch(base + url, { method, headers: { origin: base, 'content-type': 'application/json' }, ...(data !== undefined ? { data } : {}) }); return { status: r.status(), body: await r.json().catch(() => null) }; };
 
 procs.push(spawn('node', ['--experimental-strip-types', 'services/browser-worker/server.ts'], { env: { ...process.env, PORT: String(WORKER), WORKER_TOKEN: TOKEN, ALLOW_PRIVATE_HOSTS: ALLOW }, stdio: 'ignore' }));

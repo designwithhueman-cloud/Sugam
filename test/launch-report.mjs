@@ -2,7 +2,7 @@
 // issues counted once across widths, the phone layout, two concurrent scans with interrupted polling, and a reload that resumes the same scan.
 // Signs in with the local test accounts (.data/test-account.txt = Agency Pro, .data/test-free.txt = Free); passwords are read, never printed.
 // Needs `node fixture/server.mjs` and a server started with ALLOW_PRIVATE_HOSTS=127.0.0.1:4200. Run: node test/launch-report.mjs http://localhost:3100
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 import fs from 'node:fs';
 const base = process.argv[2] || 'http://localhost:3100'; const F = 'http://127.0.0.1:4200/';
 const results = []; const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
@@ -30,7 +30,7 @@ const posts = []; paid.ctx.on('request', (r) => { if (r.method() === 'POST' && /
 const t0 = Date.now();
 const [idA, idB] = await Promise.all([start(paid.ctx, F + 'admission/A11Y-001-fail.html'), start(paid.ctx, F + 'continuity/bad.html')]);
 const before = posts.length;
-const pa = await paid.ctx.newPage(); const pb = await paid.ctx.newPage();
+await openDetails(paid.ctx); const pa = await paid.ctx.newPage(); const pb = await paid.ctx.newPage();
 await Promise.all([pa.goto(`${base}/scans/${idA}`), pb.goto(`${base}/scans/${idB}`)]);
 await pa.waitForTimeout(2500);
 const midA = (await json(paid.ctx, idA)).status;

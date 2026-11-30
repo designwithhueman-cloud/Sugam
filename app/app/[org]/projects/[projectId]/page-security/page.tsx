@@ -1,4 +1,4 @@
-// Page & security: what the latest scan found on the page (design, UX, accessibility, performance), each finding opening its evidence, the
+// Findings (the address stays /page-security): what the latest scan found on the page (design, UX, accessibility, performance), each finding opening its evidence, the
 // builder-specific fix and the rescan in the report; then, clearly labelled and apart from them, the security checks. Says which checks ran,
 // were skipped, or need the owner to confirm the site is theirs. The page score and the journeys are shown elsewhere and never merged in here.
 import Link from 'next/link';
@@ -21,9 +21,10 @@ import { scanStates } from '@/lib/project-results.ts';
 import { hasFeature } from '@/lib/plans.ts';
 import { planForProject } from '@/lib/entitlements.ts';
 import { cn } from '@/lib/utils.ts';
+import { AccessibilityBreakdown } from '@/components/dashboard/AccessibilityBreakdown.tsx';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Page & security | Avara' };
+export const metadata = { title: 'Findings | Avara' };
 const h2 = 'text-[1.375rem] font-semibold tracking-tight text-ink';
 const GROUPS: [string, RegExp][] = [['Design', /design|brand|trust|clarity|visual/i], ['UX and workflow', /ux|workflow|mobile|journey/i], ['Accessibility', /access/i], ['Performance', /perform|speed/i]];
 const groupOf = (it: Item) => { const c = it.categories.join(' '); return GROUPS.find(([, re]) => re.test(c))?.[0] ?? 'Other'; };
@@ -46,44 +47,52 @@ export default async function PageSecurity({ params }: { params: Promise<{ org: 
 
   return (
     <main id="main" className={projectMain}>
-      <ProjectHead org={org} project={p} current="Page & security" title="Page & security" sub={latest ? <>From the {latest.environment} scan of {pageLabel(latest)}, <DayDate date={latest.completedAt!} lower /></> : (p.liveUrl || p.stagingUrl)}>
-        <div className="flex flex-wrap gap-2">{latest && <Link href={`${base}/reports`} className={btnOutline}>All issues and fixes</Link>}<Link href={`${base}/scanner`} className={btnPrimary}>Run a new scan</Link></div>
+      <ProjectHead org={org} project={p} current="Findings" title="Findings" sub={latest ? <>{pageLabel(latest)} · scanned <DayDate date={latest.completedAt!} lower /></> : (p.liveUrl || p.stagingUrl)}>
+        {latest ? <RescanButton scanId={latest.id} label="Rescan page" compact /> : <Link href={`${base}/scanner`} className={btnPrimary}>Run a scan</Link>}
       </ProjectHead>
 
       {states.running && <p role="status" data-testid="scan-running-note" className="mb-6 rounded-xl bg-[#ede9fe] px-4 py-3 text-[15px] text-[#2a1470]">A scan is running. <Link href={`${base}`} className="font-semibold underline underline-offset-4">Watch it on the overview.</Link></p>}
 
       <Panel aria-labelledby="pg-h" className="p-5 sm:p-7" data-testid="page-findings">
-        <div className="flex flex-wrap items-baseline justify-between gap-3"><h2 id="pg-h" className={h2}>What the scan found on the page</h2>{latest && <RescanButton scanId={latest.id} label="Rescan this page" />}</div>
+        <div className="flex flex-wrap items-baseline justify-between gap-3"><h2 id="pg-h" className={h2}>Fixes on the page</h2>{latest && <p className="flex flex-wrap gap-x-4 text-[15px] font-semibold text-ink"><Link href={`${base}/reports`} className="underline underline-offset-4">All issues and fixes</Link><Link href={`${base}/scanner`} className="underline underline-offset-4">Scan another address</Link></p>}</div>
         {!latest || !view ? <p className="mt-3 text-pine-700" data-testid="page-empty">{states.running ? 'The first scan is still running.' : 'No scan has finished yet. Run a scan to see what to fix first.'}</p>
           : items.length === 0 ? <p className="mt-3 text-pine-700" data-testid="page-clean">No recommended fixes in this scan.{review.length ? ` ${review.length} observation${review.length === 1 ? ' is' : 's are'} worth a look.` : ''}</p>
           : <div className="mt-4 space-y-6">{groups.map(([g, list]) => (
             <section key={g} aria-labelledby={`g-${g.replace(/\W/g, '')}`} data-testid="finding-group" data-group={g}>
               <h3 id={`g-${g.replace(/\W/g, '')}`} className="text-lg font-semibold text-ink">{g}<span className="ml-2 text-sm font-normal text-pine-600">{list.length}</span></h3>
-              <ul className="mt-2 space-y-3">{list.map((it) => (
-                <li key={it.id} data-testid="finding" className="rounded-xl border border-stone-line p-4">
-                  <p className="flex flex-wrap items-center gap-2"><span className={cn('rounded-full px-2.5 py-0.5 text-sm font-semibold', LEVELS[it.level].chip)}>{LEVELS[it.level].label}</span>{it.sharedBy > 1 && <span className="text-sm text-pine-600">One change fixes {it.sharedBy} findings</span>}</p>
-                  <h4 className="mt-2 text-lg font-semibold leading-snug text-ink"><Link href={href(it)} className="underline-offset-4 hover:underline">{it.title}</Link></h4>
-                  {it.location && <p className="mt-1 text-[15px] text-pine-700">{it.location}</p>}
-                  <Link href={href(it)} className="mt-2 inline-flex min-h-11 items-center text-[15px] font-semibold text-ink underline underline-offset-4">Open the evidence, the fix for your builder and rescan</Link>
+              <ul className="mt-1 divide-y divide-stone-line border-y border-stone-line">{list.map((it) => (
+                <li key={it.id} data-testid="finding">
+                  <Link href={href(it)} className="group flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                    <span className={cn('rounded-full px-2.5 py-0.5 text-sm font-semibold', LEVELS[it.level].chip)}>{LEVELS[it.level].label}</span>
+                    <span className="min-w-0 flex-1 basis-56 font-semibold text-ink [overflow-wrap:anywhere] group-hover:underline">{it.title}{it.location && <span className="block text-sm font-normal text-pine-700">{it.location}</span>}</span>
+                    <span className="text-sm font-semibold text-ink underline underline-offset-4">View fix</span>
+                  </Link>
                 </li>))}</ul>
             </section>))}</div>}
       </Panel>
 
-      <Panel aria-labelledby="ran-h" className="mt-6 p-5 sm:p-7" data-testid="what-ran">
-        <h2 id="ran-h" className={h2}>What ran, what was skipped</h2>
+      <details className="mt-4 rounded-2xl border border-stone-line bg-white px-5 sm:px-7" data-testid="what-ran">
+        <summary className="flex min-h-14 cursor-pointer items-center font-semibold text-ink">What ran, what was skipped</summary>
+        <div className="pb-4">
         {!latest ? <p className="mt-2 text-pine-700">Nothing has run yet.</p> : (
           <ul className="mt-3 space-y-2 text-[15px]">
             {analyzers.length ? analyzers.map((a) => <li key={a.name} data-testid="check-row" data-status={a.status} className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold text-ink">{CHECK[a.name] ?? a.name}</span><span className={a.status === 'ok' ? 'text-[#174a32]' : a.status === 'failed' ? 'text-[#7a1f0b]' : 'text-[#6b3b00]'}>{RAN[a.status] ?? a.status}</span>{a.message && <span className="text-pine-700">{a.message}</span>}</li>) : <li className="text-pine-700">Which checks ran was not recorded for this scan.</li>}
             {exposure && (<li data-testid="check-row" data-status={verified ? 'ok' : 'needs_owner'} className="flex flex-wrap items-baseline gap-x-2"><span className="font-semibold text-ink">Checks that read your site’s public files</span><span className={verified ? 'text-[#174a32]' : 'text-[#6b3b00]'}>{verified ? 'Allowed: you confirmed this site is yours' : 'Need the owner: confirm the site is yours in the security section below'}</span></li>)}
           </ul>)}
-      </Panel>
+          <p className="mt-3 text-sm text-pine-600">Automated checks find a share of barriers, not all of them. Avara never claims legal compliance.{s.undecided > 0 && <> <Link href={`${base}/reports?result=needs_review`} className="font-semibold text-ink underline underline-offset-4">Decide {s.undecided} accessibility finding{s.undecided === 1 ? '' : 's'}</Link></>}</p>
+        </div>
+      </details>
+
+      {latest && s.byPillar && s.byFix && s.bySeverity && <AccessibilityBreakdown base={base} byPillar={s.byPillar} byFix={s.byFix} bySeverity={s.bySeverity} />}
 
       {exposure ? (
-      <Panel aria-labelledby="sec-h" className="mt-6 p-5 sm:p-7" data-testid="security-section">
+      <Panel aria-labelledby="sec-h" id="security" className="mt-4 scroll-mt-4 p-5 sm:p-7" data-testid="security-section">
         <h2 id="sec-h" className={h2}>Security</h2>
-        <p className="mb-4 mt-1 max-w-2xl text-sm text-pine-600">Separate from the page findings above: it looks for leaked keys, public private files and open customer data. Some checks only run once the owner confirms the site is theirs.</p>
+        <p className="mt-1 text-sm text-pine-600">{runs[0] ? verdict(runs[0].results).headline : 'Not checked yet.'} Looks for leaked keys, public private files and open customer data.</p>
+        <details className="mt-2"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-ink underline underline-offset-4">{verified ? 'Run or view the checks' : 'Verify ownership and run the checks'}</summary>
         <LaunchCheckPanel projectId={projectId} liveUrl={p.liveUrl} verified={verified} tag={token ? metaTag(token) : null} canVerify={canManage(pa.role)}
           initial={runs[0] ? { at: runs[0].at, active: runs[0].active, results: runs[0].results, verdict: verdict(runs[0].results) } : null} />
+        </details>
       </Panel>
       ) : (
         <Panel aria-labelledby="out-h" className="mt-6 p-5 sm:p-7" data-testid="outside-plan">

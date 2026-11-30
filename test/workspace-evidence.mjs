@@ -52,7 +52,7 @@ check('review API: the page score and its basis, from the same policy as the rep
 check('report page: the same page score, or "not scored" with the reason', ps.score === null ? /not scored/i.test(html) : new RegExp(`Page score: ${ps.score}`).test(html.replace(/<[^>]+>/g, '')));
 await page.goto(base + proj); const pj = await page.locator('main').innerText();
 const known = [ps.score, cs?.score].filter((x) => x != null).map(String);
-check('project page: the Score card shows one of these scans’ page scores (its latest), never the legacy number', known.some((n) => new RegExp(`Score\\s*${n}\\b`).test(pj)) || /Score\s*Not scored/i.test(pj), pj.match(/Score[\s\S]{0,60}/)?.[0].replace(/\s+/g, ' '));
+check('project page: the Score card shows one of these scans’ page scores (its latest), never the legacy number', known.some((n) => new RegExp(`Page score\\s*${n}\\b`).test(pj)) || /Page score\s*Not scored/i.test(pj), pj.match(/Page score[\s\S]{0,60}/)?.[0].replace(/\s+/g, ' '));
 await page.goto(`${base}/app/${slug}/quick-scans`);
 // The first listed quick scan: its row shows the same score the report API gives it (or that it could not be scored).
 const qid = await page.evaluate(() => document.querySelector('main a[href*="/scans/"]')?.getAttribute('href')?.match(/[0-9a-f-]{36}/)?.[0]);

@@ -1,5 +1,6 @@
 'use client';
-// Saved flows for a project: list, create from JSON, run, and read the last run step by step. All checks happen on the server
+// The Journeys page of a project, one row per journey: those the latest scan found (AutoJourney, with a saved one's controls inside its row), the
+// other saved journeys (last result, watch schedule, fix and comparisons open on demand), alerts and incidents, and adding a journey. All checks happen on the server
 // (plan, membership, policy); this component only calls /api/projects/:id/flows and /api/flows/:id.
 import * as React from 'react';
 import { Button } from '@/components/ui/button.tsx';
@@ -8,6 +9,9 @@ import { Badge, StepList } from './flow-steps.tsx';
 import { describeAssertion, handoffNoun, successOf } from '@/packages/flow-engine/journeys.ts';
 import type { Assertion, DiscoveryResult, Journey } from '@/packages/contracts/index.ts';
 import { JourneyRepair, type RepairJourney, type RepairView } from './JourneyRepair.tsx';
+import { AutoJourney } from './AutoJourney.tsx';
+import { journeysOf, useCheck, type CheckView } from './journey-check.ts';
+import { AlertsPanel, WatchLine, useMonitoring, type Monitoring } from './MonitoringPanel.tsx';
 
 type FlowFix = { failure: RepairJourney['failure']; adjacent: { key: string; title: string } | null; repair: RepairView | null; builder: RepairJourney['builder']; projectTool: string | null };
 
@@ -25,7 +29,8 @@ type Run = { id: string; version?: number; status: string; error: string | null;
 
 const EXAMPLE = JSON.stringify({ name: 'Open the pricing page', startUrl: 'https://example.com/', steps: [{ id: 'pricing', action: 'click', selector: 'a[href="/pricing"]', expect: [{ type: 'url_contains', value: '/pricing' }, { type: 'visible', selector: 'h1' }] }] }, null, 2);
 
-export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [], siteUrl = null, canCompare = false, openId = null }: { openId?: string | null; projectId: string; canDelete: boolean; initial: Row[]; initialProposals?: Proposal[]; siteUrl?: string | null; canCompare?: boolean }) {
+export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [], siteUrl = null, canCompare = false, openId = null, auto = null, monitoring, canManage, journeyKey = null }: { openId?: string | null; auto?: CheckView | null; monitoring: Monitoring; canManage: boolean; journeyKey?: string | null; projectId: string; canDelete: boolean; initial: Row[]; initialProposals?: Proposal[]; siteUrl?: string | null; canCompare?: boolean }) {
+  const { check, refresh } = useCheck(auto); const mon = useMonitoring(projectId, monitoring);
   const [cmp, setCmp] = React.useState<Record<string, Cmp | undefined>>({}); const [cmpBusy, setCmpBusy] = React.useState<string | null>(null);
   const [deps, setDeps] = React.useState<Dep[]>([]);
   // A flow whose last run failed shows what broke, the fix for the person's tool, and Verify repair: the same loop as a journey of the automatic check.
@@ -35,6 +40,7 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
   const [disc, setDisc] = React.useState<Disc | null>(null); const [finding, setFinding] = React.useState(false); const [conds, setConds] = React.useState<Record<string, Cond[]>>({}); const [extra, setExtra] = React.useState<Record<string, string>>({}); const [jname, setJname] = React.useState<Record<string, string>>({});
   const [json, setJson] = React.useState(EXAMPLE); const [msg, setMsg] = React.useState<string | null>(null); const [busy, setBusy] = React.useState<string | null>(null);
   const [runs, setRuns] = React.useState<Record<string, Run | undefined>>({}); const [prev, setPrev] = React.useState<Record<string, Run | undefined>>({}); const [open, setOpen] = React.useState<string | null>(null);
+  const [adding] = React.useState(initial.length === 0 && !auto);   // nothing to list yet: the way to add one is open
   // the newest run, and the finished run before it, which a before/after comparison needs
   // only runs of the same approved version are compared: a new version starts a fresh baseline
   function take(id: string, list: Run[] | undefined) { const latest = list?.[0]; if (latest) setRuns((x) => ({ ...x, [id]: latest })); setPrev((x) => ({ ...x, [id]: list?.slice(1).find((r) => r.result && (r.status === 'passed' || r.status === 'failed' || r.status === 'blocked') && (r.version ?? 1) === (latest?.version ?? 1)) })); }
@@ -93,7 +99,7 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
     setMsg(null); let body: unknown; try { body = JSON.parse(json); } catch { setMsg('That is not valid JSON.'); return; }
     setBusy('create'); const r = await api('POST', `/api/projects/${projectId}/flows`, body); setBusy(null);
     if (!r.ok) { setMsg(r.data?.message ?? 'The flow could not be saved.'); return; }
-    setMsg('Saved.'); await reload();
+    setMsg('Saved.'); await reload(); await mon.load();
   }
   async function run(id: string) {
     setMsg(null); setBusy(id); const r = await api('POST', `/api/flows/${id}/runs`); if (!r.ok) { setBusy(null); setMsg(r.data?.message ?? 'The run could not start.'); return; }
@@ -105,35 +111,43 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
     setBusy(null); await reload();
   }
   async function remove(id: string) { if (!confirm('Delete this flow and its run history?')) return; const r = await api('DELETE', `/api/flows/${id}`); if (!r.ok) setMsg(r.data?.message ?? 'Could not delete.'); await reload(); }
-  React.useEffect(() => { if (openId && rows.some((r) => r.id === openId)) void show(openId); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  // A link from the Overview names a journey: open it, or the saved row that holds its newer fix.
+  React.useEffect(() => { const want = openId ?? journeysOf(check ?? ({ journeys: [], journey: null } as unknown as CheckView)).find((x) => x.key === journeyKey && x.savedFlow && rows.some((r) => r.id === x.savedFlow!.id && r.lastRun?.status === 'failed' && (!check?.at || +new Date(r.lastRun.at) > +new Date(check.at))))?.savedFlow?.id ?? null; if (want && rows.some((r) => r.id === want)) { void show(want); for (const x of journeysOf(check ?? ({ journeys: [], journey: null } as unknown as CheckView))) if (x.savedFlow?.id === want) { const el = document.querySelector<HTMLDetailsElement>(`[data-testid=aj-journey][data-key="${CSS.escape(x.key)}"] > details`); if (el) el.open = true; } } }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   async function show(id: string) { if (open === id) { setOpen(null); return; } setOpen(id); if (canCompare) void loadCmp(id); const g = await api('GET', `/api/flows/${id}/runs`); take(id, g.data?.runs as Run[] | undefined); }
 
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <section aria-labelledby="flows-h" className="min-w-0">
-        {deps.length > 0 && <div data-testid="deployments" className="mb-6 space-y-3">{deps.map((d) => <div key={d.id} data-testid="deployment" data-deployment={d.deploymentId} className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="font-semibold text-ink">Triggered by deployment {d.deploymentId}</p><p className="text-xs text-slate-600">Reported {new Date(d.receivedAt).toLocaleString()}. Compared on the project’s fixed preview address, {d.comparisons[0]?.previewOrigin ?? ''}.</p>
-          {d.comparisons.map((c) => <div key={c.id} data-testid="deployment-comparison" data-status={c.status} className="mt-3"><p className="text-sm font-semibold text-ink">{c.name}</p>{c.status === 'done' && c.detail ? compareCard(c) : <p data-testid="deploy-waiting" className="mt-1 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{c.status === 'running' ? 'Comparing now…' : 'Waiting to compare…'}</p>}</div>)}
-          {d.skipped.length > 0 && <div data-testid="deploy-skipped" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><p className="font-semibold">{d.skipped.length} flow{d.skipped.length === 1 ? ' was' : 's were'} not compared</p><ul className="mt-1 list-disc pl-5">{d.skipped.map((x) => <li key={x.flowId} data-reason={x.reason}><span className="font-medium">{x.name}</span>: {x.message}</li>)}</ul></div>}
-        </div>)}</div>}
-        <h2 id="flows-h" className="mb-3 text-lg font-semibold text-ink">Your flows</h2>
-        {rows.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-slate-600">No flows yet. Paste one on the right to start.</p>}
-        <ul className="space-y-3">
-          {rows.map((f) => { const r = runs[f.id]; return (
-            <li key={f.id} data-testid="flow-row" className="rounded-xl border border-slate-200 bg-white p-4">
+  const list = check ? journeysOf(check) : [];
+  // One fix per journey, from the newest evidence: the saved journey's own failed run or verification when it is later than the scan's, else the scan's.
+  const t = (d: string | Date | null | undefined) => (d ? +new Date(d) : 0);
+  const savedIsNewer = (r: Row) => {
+    const own = fixes[r.id]; if (!own?.failure) return false;
+    const scan = list.find((x) => x.savedFlow?.id === r.id && x.verdict === 'broken' && x.failure); if (!scan) return true;
+    return Math.max(t(own.repair?.startedAt), r.lastRun?.status === 'failed' ? t(r.lastRun.at) : 0) > Math.max(t(check?.at), t(scan.repair?.startedAt));
+  };
+  const repairBelow = new Set(rows.filter(savedIsNewer).map((r) => r.id));
+  const fixInCheck = new Set(list.filter((x) => x.verdict === 'broken' && x.failure && x.savedFlow && !repairBelow.has(x.savedFlow.id)).map((x) => x.savedFlow!.id));
+  const openIncidents = mon.m.incidents.filter((i) => i.status === 'open');
+  const inScan = new Set(list.map((x) => x.savedFlow?.id).filter((id): id is string => !!id && rows.some((r) => r.id === id)));
+  const others = rows.length - inScan.size;
+  // One saved journey: its schedule and buttons, and behind them its last result, comparisons and (when its own run is the newest failure) the fix.
+  const flowBody = (f: Row, nested = false) => { const r = runs[f.id]; const failing = f.lastRun?.status === 'failed' && !!fixes[f.id]?.failure && !fixInCheck.has(f.id); return (<>
+
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0"><p className="truncate font-semibold text-ink">{f.name}{f.version > 1 && <span data-testid="flow-version" className="ml-2 text-xs font-normal text-slate-600">version {f.version}</span>}</p>{f.handoff && <p data-testid="handoff-status" className="text-sm text-slate-700"><span className="font-medium">{!f.lastRun ? `${f.handoff} link not checked yet` : f.lastRun.status === 'passed' ? `${f.handoff} link verified` : f.lastRun.status === 'running' ? `${f.handoff} link being checked` : `${f.handoff} link not verified`}</span> · {f.handoff} completion untested</p>}{f.success && f.success.length > 0 && <p data-testid="flow-success" className="text-sm text-slate-700"><span className="font-medium">Success means:</span> {f.success.join('; ')}</p>}<p className="truncate text-sm text-slate-600" title={f.startUrl}>{f.steps} step{f.steps === 1 ? '' : 's'} · {f.startUrl}</p></div>
-                <div className="flex items-center gap-2">{f.lastRun && <Badge s={f.lastRun.status} />}
+                <div className="min-w-0 flex-1 basis-60"><p className={nested ? 'truncate sr-only' : 'truncate font-semibold text-ink'}>{f.name}{f.version > 1 && <span data-testid="flow-version" className="ml-2 text-xs font-normal text-slate-600">version {f.version}</span>}</p>
+                  {f.handoff && <p data-testid="handoff-status" className="text-sm text-slate-700"><span className="font-medium">{!f.lastRun ? `${f.handoff} link not checked yet` : f.lastRun.status === 'passed' ? `${f.handoff} link verified` : f.lastRun.status === 'running' ? `${f.handoff} link being checked` : `${f.handoff} link not verified`}</span> · {f.handoff} completion untested</p>}
+                  <WatchLine flowId={f.id} m={mon.m} act={mon.act} /></div>
+                <div className="flex flex-wrap items-center gap-2">{f.lastRun && <Badge s={f.lastRun.status} />}
+                  {failing && open !== f.id && <Button size="sm" data-testid="flow-fix-open" onClick={() => show(f.id)}>Why and how to fix</Button>}
                   <Button size="sm" variant="outline" onClick={() => show(f.id)} aria-expanded={open === f.id}>{open === f.id ? 'Hide result' : 'Last result'}</Button>
-                  <Button size="sm" disabled={busy === f.id} onClick={() => run(f.id)}>{busy === f.id ? 'Running…' : f.lastRun ? 'Run again' : 'Run'}</Button>
-                  {canCompare && <Button size="sm" variant="outline" disabled={cmpBusy === f.id} onClick={() => compare(f.id)}>{cmpBusy === f.id ? 'Comparing…' : 'Compare preview with published'}</Button>}
-                  {canDelete && <Button size="sm" variant="ghost" onClick={() => remove(f.id)} aria-label={`Delete ${f.name}`}>Delete</Button>}</div>
+                  <Button size="sm" variant="outline" disabled={busy === f.id} onClick={() => run(f.id)}>{busy === f.id ? 'Running…' : f.lastRun ? 'Run again' : 'Run'}</Button>
+                  {canCompare && <Button size="sm" variant="ghost" disabled={cmpBusy === f.id} onClick={() => compare(f.id)}>{cmpBusy === f.id ? 'Comparing…' : 'Compare preview with published'}</Button>}</div>
               </div>
               {proposals.filter((p) => p.flowId === f.id).map((p) => <div key={p.id} data-testid="flow-proposal" data-kind={p.kind} className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><p className="font-semibold">{p.kind === 'changed' ? 'Your site changed: review the proposed change' : p.kind === 'corrected' ? 'Avara found a mismatch in this journey: review the corrected version' : 'This journey was not found on your site'}</p><p className="mt-1">{p.reason}</p><p className="mt-1">Your approved flow (version {f.version}) keeps running until you accept a change.</p><div className="mt-2 flex gap-2">{(p.kind === 'changed' || p.kind === 'corrected') && <Button size="sm" disabled={busy === `p-${p.id}`} onClick={() => decide(p, 'accept')}>Approve as version {f.version + 1}</Button>}<Button size="sm" variant="outline" disabled={busy === `p-${p.id}`} onClick={() => decide(p, 'dismiss')}>Keep the approved flow</Button></div></div>)}
-              {fixes[f.id]?.failure && <div data-testid="flow-fix"><JourneyRepair projectId={projectId} verifyUrl={`/api/flows/${f.id}/repair`} projectTool={fixes[f.id]!.projectTool} onChange={() => { void loadFix(f.id); void reload(); }}
+              {open === f.id && fixes[f.id]?.failure && !fixInCheck.has(f.id) && <div data-testid="flow-fix"><JourneyRepair projectId={projectId} verifyUrl={`/api/flows/${f.id}/repair`} projectTool={fixes[f.id]!.projectTool} onChange={() => { void loadFix(f.id); void reload(); }}
                 j={{ id: f.id, key: `flow:${f.id}`, runId: f.id, journey: { title: f.name }, failure: fixes[f.id]!.failure, adjacent: fixes[f.id]!.adjacent, repair: fixes[f.id]!.repair, builder: fixes[f.id]!.builder, observed: null, expected: [] }} /></div>}
               {cmp[f.id]?.status === 'done' && cmp[f.id]!.detail && compareCard(cmp[f.id]!)}
+              {open === f.id && <div className="mt-3 text-sm text-pine-700 [overflow-wrap:anywhere]">{f.success && f.success.length > 0 && <p data-testid="flow-success"><span className="font-medium text-ink">Success means:</span> {f.success.join('; ')}</p>}<p>{f.steps} step{f.steps === 1 ? '' : 's'} · {f.startUrl}</p></div>}
               {open === f.id && <div className="mt-4 border-t border-slate-200 pt-3" data-testid="flow-result">
+                {fixInCheck.has(f.id) && <p className="mb-3 text-sm text-pine-700">Why it broke and the fix are above, from the latest scan.</p>}
                 {!r ? <p className="text-sm text-slate-600">No runs yet.</p> : <>
                   <p className="mb-2 flex items-center gap-2 text-sm text-slate-700"><Badge s={r.status} /><span data-testid="run-version" className="text-slate-600">version {r.version ?? 1}</span>{r.result ? `${(r.result.ms / 1000).toFixed(1)} s` : ''}{r.error ? ` ${r.error}` : ''}</p>
                   {r.result?.flaky && <p data-testid="flaky" className="mb-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This flow did not give the same answer twice, so Avara ran it again. {r.status === 'passed' ? 'It passed on the second try, which means it works sometimes. Treat it as unreliable.' : 'It failed at a different step each time, so the cause is unclear.'}</p>}
@@ -143,14 +157,33 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
                   <StepList steps={r.result?.steps ?? []} />
                   {!!r.result?.consoleErrors.length && <p className="mt-2 text-sm text-slate-600">{r.result.consoleErrors.length} console error(s) on the page.</p>}
                 </>}
+                {canDelete && <Button size="sm" variant="ghost" onClick={() => remove(f.id)} aria-label={`Delete ${f.name}`}>Delete</Button>}
               </div>}
-            </li>); })}
+  </>); };
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      {openIncidents.length > 0 && <p role="status" data-testid="open-incidents" className="rounded-xl bg-[#fde7e1] px-4 py-3 text-[15px] font-semibold text-[#7a1f0b]">{openIncidents.length} open incident{openIncidents.length === 1 ? '' : 's'}: {[...new Set(openIncidents.map((i) => i.journey))].join(', ')}</p>}
+      {msg && <p role="status" className="text-sm text-slate-800">{msg}</p>}
+        {deps.length > 0 && <div data-testid="deployments" className="space-y-3">{deps.map((d) => <div key={d.id} data-testid="deployment" data-deployment={d.deploymentId} className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="font-semibold text-ink">Triggered by deployment {d.deploymentId}</p><p className="text-xs text-slate-600">Reported {new Date(d.receivedAt).toLocaleString()}. Compared on the project’s fixed preview address, {d.comparisons[0]?.previewOrigin ?? ''}.</p>
+          {d.comparisons.map((c) => <div key={c.id} data-testid="deployment-comparison" data-status={c.status} className="mt-3"><p className="text-sm font-semibold text-ink">{c.name}</p>{c.status === 'done' && c.detail ? compareCard(c) : <p data-testid="deploy-waiting" className="mt-1 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{c.status === 'running' ? 'Comparing now…' : 'Waiting to compare…'}</p>}</div>)}
+          {d.skipped.length > 0 && <div data-testid="deploy-skipped" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><p className="font-semibold">{d.skipped.length} flow{d.skipped.length === 1 ? ' was' : 's were'} not compared</p><ul className="mt-1 list-disc pl-5">{d.skipped.map((x) => <li key={x.flowId} data-reason={x.reason}><span className="font-medium">{x.name}</span>: {x.message}</li>)}</ul></div>}
+        </div>)}</div>}
+      {check && <div className="-mb-6 min-w-0"><AutoJourney check={check} refresh={refresh} openKey={journeyKey} repairInSaved={repairBelow} renderSaved={(id) => { const f = rows.find((r) => r.id === id); return f ? <div data-testid="flow-row" className="border-t border-stone-line pt-3">{flowBody(f, true)}</div> : null; }} onWatched={() => { void reload(); void mon.load(); }} /></div>}
+      {(others > 0 || !check) && <section aria-labelledby="flows-h" className="min-w-0 rounded-2xl border border-stone-line bg-white p-4 sm:p-6">
+        <h2 id="flows-h" className="text-xl font-semibold tracking-tight text-ink">{check ? 'Other saved journeys' : 'Saved journeys'}</h2>
+        {rows.length === 0 && <p className="mt-2 text-pine-700">No saved journeys yet. Add one below.</p>}
+        <ul className="mt-3 divide-y divide-stone-line border-y border-stone-line">
+          {rows.filter((f) => !inScan.has(f.id)).map((f) => <li key={f.id} data-testid="flow-row" className="py-3">{flowBody(f)}</li>)}
         </ul>
-      </section>
-      <div className="min-w-0 space-y-6">
-      <section aria-labelledby="disc-h" className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-        <h2 id="disc-h" className="text-lg font-semibold text-ink">Find journeys on your site</h2>
-        <p className="mt-1 text-sm text-slate-600">Avara follows the public links on {siteUrl ? <span className="break-all font-medium">{siteUrl}</span> : 'your site'} (same site only, nothing submitted, nothing signed in) and suggests short journeys, like booking a call. You decide what counts as success, and Avara checks it.</p>
+      </section>}
+      <AlertsPanel projectId={projectId} m={mon.m} load={mon.load} canManage={canManage} />
+      <details className="rounded-2xl border border-stone-line bg-white px-4 sm:px-6" {...(adding ? { open: true } : {})}>
+        <summary className="flex min-h-14 cursor-pointer items-center font-semibold text-ink">Add a journey</summary>
+        <div className="space-y-4 pb-5">
+          <section className="min-w-0">
+        <h3 className="text-base font-semibold text-ink">Find journeys on your site</h3>
+        <p className="mt-1 text-sm text-slate-600">Avara follows public links (nothing submitted, nothing signed in) and suggests journeys. You decide what counts as success.</p>
         <div className="mt-3"><Button onClick={findJourneys} disabled={finding || !siteUrl}>{finding ? 'Looking…' : disc ? 'Look again' : 'Find journeys'}</Button>{!siteUrl && <span className="ml-3 text-sm text-slate-600">Add your live address to the project first.</span>}</div>
         {disc?.status === 'done' && disc.result && <div data-testid="discovery" className="mt-4 space-y-4">
           <p className="text-sm text-slate-600">Looked at {disc.result.pagesVisited} page{disc.result.pagesVisited === 1 ? '' : 's'}; found {disc.result.journeys.length} journey{disc.result.journeys.length === 1 ? '' : 's'}.{disc.result.limits.length > 0 && ` Stopped at the ${disc.result.limits.join(' and ')}.`}</p>
@@ -168,16 +201,16 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
                 <div className="mt-3"><Button size="sm" disabled={busy === `j-${j.id}`} onClick={() => saveJourney(j)}>{busy === `j-${j.id}` ? 'Saving…' : 'Save as flow'}</Button></div></>}
             </div>); })}
         </div>}
-      </section>
-      <section aria-labelledby="new-h" className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-        <h2 id="new-h" className="text-lg font-semibold text-ink">New flow</h2>
+          </section>
+          <details {...(adding ? { open: true } : {})}>
+            <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-ink underline underline-offset-4">Write the steps yourself (JSON)</summary>
         <p className="mt-1 text-sm text-slate-600">Steps are open, click, fill, press and wait. A flow never signs in, submits forms, buys, deletes or leaves your site. If a safety rule stops a flow, Avara shows which steps passed and what still needs checking.</p>
         <label className="mt-3 block text-sm font-medium text-ink" htmlFor="flow-json">Flow (JSON)</label>
         <textarea id="flow-json" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} rows={14} className="mt-1 w-full rounded-lg border border-slate-300 p-3 font-mono text-xs text-ink focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-pine-600" />
         <div className="mt-3 flex items-center gap-3"><Button onClick={create} disabled={busy === 'create'}>{busy === 'create' ? 'Saving…' : 'Save flow'}</Button><Button variant="ghost" onClick={() => setJson(EXAMPLE)}>Reset example</Button></div>
-        {msg && <p role="status" className="mt-3 text-sm text-slate-800">{msg}</p>}
-      </section>
-      </div>
+          </details>
+        </div>
+      </details>
     </div>
   );
 }

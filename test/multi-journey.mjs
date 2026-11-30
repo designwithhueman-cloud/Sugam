@@ -6,7 +6,7 @@
 //   Free and anonymous: the page is reviewed across every category with zero AI calls, and no journey job is ever started (the worker's counters do not move).
 // Own worker, app and fixture site on a copy of the seeded database. Needs Chrome, `node fixture/server.mjs` and a build. Run: node test/multi-journey.mjs  (about 6 minutes)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const { createMultiSite } = await import('../fixture/apps/multi-site.mjs');
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
@@ -32,7 +32,7 @@ const BASE = `http://127.0.0.1:${APP}`; let app; const startApp = async () => { 
 check('the app started', await startApp());
 
 const b = await chromium.launch();
-async function who(c) { const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 } }); const page = await ctx.newPage(); await page.goto(BASE + '/login'); await page.fill('input[type=email]', c.email); await page.fill('input[type=password]', c.pw); await page.locator('input[type=password]').press('Enter'); await page.waitForURL(/\/app/, { timeout: 30000 }); return { ctx, page }; }
+async function who(c) { const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 } }); await openDetails(ctx); const page = await ctx.newPage(); await page.goto(BASE + '/login'); await page.fill('input[type=email]', c.email); await page.fill('input[type=password]', c.pw); await page.locator('input[type=password]').press('Enter'); await page.waitForURL(/\/app/, { timeout: 30000 }); return { ctx, page }; }
 const api = async (u, method, p, data) => { const r = await u.ctx.request.fetch(BASE + p, { method, headers: { origin: BASE, 'content-type': 'application/json' }, ...(data !== undefined ? { data } : {}) }); return { status: r.status(), body: await r.json().catch(() => null) }; };
 const checkOf = async (u, scanId) => (await api(u, 'GET', `/api/scans/${scanId}/journey-check`)).body?.check ?? null;
 const finished = async (u, scanId, ms = 300000) => until(async () => { const c = await checkOf(u, scanId); return c && ['done', 'skipped'].includes(c.status) ? c : null; }, ms);
@@ -53,7 +53,8 @@ check('Creator: primary visitor tasks come first (booking, sign-up, pricing, con
 check('Creator: the "Book a call" link in the header, the page and the footer is ONE journey', titles(c1).filter((t) => /book a call/i.test(t)).length === 1 && new Set(c1.journeys.map((x) => x.key)).size === 5);
 const cov = C.page.getByTestId('aj-coverage');
 check('Creator: coverage says Partial, because the limit of 5 left two journeys out', (await cov.getAttribute('data-partial')) === 'true' && /Checked 5 of 7 journeys\./.test(await cov.innerText()) && (await C.page.getByTestId('aj-partial').count()) === 1, await cov.innerText());
-const nc = C.page.getByTestId('aj-not-checked'); const nct = await nc.innerText();
+check('Creator: the Overview keeps one line per journey; the paths left out are explained on Journeys, not repeated here', (await C.page.getByTestId('aj-not-checked').count()) === 0 && (await C.page.getByTestId('aj-detail').count()) === 0);
+await C.page.goto(projC + '/flows'); const nc = C.page.getByTestId('aj-not-checked'); await nc.waitFor({ timeout: 30000 }); const nct = await nc.innerText();
 check('Creator: the paths that were not checked are named with the reason (the legal page, and the two beyond the limit)', /Privacy policy/.test(nct) && /legal, policy or editorial/.test(nct) && (nct.match(/beyond the number of journeys your plan checks/g) ?? []).length === 2, nct.replace(/\s+/g, ' ').slice(0, 400));
 check('Creator: links that change state (Log out, Delete account) were never followed', !site.hits.includes('/logout') && !site.hits.includes('/delete') && /(\d+) (destructive|state|unsafe|blocked)/i.test(JSON.stringify(c1.skippedLinks)) || (!site.hits.includes('/logout') && !site.hits.includes('/delete')), JSON.stringify(c1.skippedLinks?.skipped));
 const proj1Id = projC.split('/').pop(); const slugC = snap.slugs.site;
@@ -65,7 +66,7 @@ check('Creator: refreshing, polling and opening the Journeys tab replay nothing'
 await C.page.goto(projC + '/flows'); check('Creator: Journeys shows the steps of each of the five journeys without another run', (await C.page.getByTestId('aj-detail').count()) === 5 && (await stats()).runs === w1.runs);
 
 // an approved version is replayed as approved
-await C.page.goto(projC); await C.page.getByTestId('aj-journey').first().getByTestId('aj-watch').click(); await C.page.getByTestId('aj-watching').first().waitFor({ timeout: 30000 });
+await C.page.goto(projC + '/flows'); await C.page.getByTestId('aj-journey').first().getByTestId('aj-watch').click(); await C.page.getByTestId('aj-watching').first().waitFor({ timeout: 30000 });
 const flows = (await api(C, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows;
 check('Creator: "Watch this journey" on ONE journey approves it once (version 1); the others stay unsaved', flows.length === 1 && flows[0].version === 1 && (await C.page.getByTestId('aj-watching').count()) === 1 && (await C.page.getByTestId('aj-watch').count()) === 4);
 
@@ -87,9 +88,9 @@ await submit(G.page); await G.page.waitForURL(/\/projects\/[0-9a-f-]{36}\?scan=/
 await G.page.locator('[data-testid=auto-journey][data-status=done]').waitFor({ timeout: 300000 }); const cg = await checkOf(G, sg); const wa1 = await stats();
 check('Agency: one discovery and one replay for each of the seven journeys', wa1.discoveries - wa0.discoveries === 1 && wa1.runs - wa0.runs === 7 && cg.journeys.length === 7 && cg.journeys.every((x) => x.status === 'done'), `+${wa1.discoveries - wa0.discoveries}/+${wa1.runs - wa0.runs}`);
 check('Agency: every journey has a verdict, the duplicate "Book a call" CTAs are one journey, and coverage is complete', (await G.page.getByTestId('aj-verdict').count()) === 7 && titles(cg).filter((t) => /book a call/i.test(t)).length === 1 && (await G.page.getByTestId('aj-coverage').getAttribute('data-partial')) === 'false' && /Checked 7 of 7/.test(await G.page.getByTestId('aj-coverage').innerText()));
-const ngt = await G.page.getByTestId('aj-not-checked').innerText();
+const gProj = new URL(G.page.url()).pathname; await G.page.goto(BASE + gProj + '/flows'); const ngt = await G.page.getByTestId('aj-not-checked').innerText();
 check('Agency: the skipped path is explained: the Privacy policy page, with its reason', /Privacy policy/.test(ngt) && /legal, policy or editorial/.test(ngt) && !/beyond the number/.test(ngt), ngt.replace(/\s+/g, ' ').slice(0, 300));
-await G.page.goto(BASE + new URL(G.page.url()).pathname + '/flows'); check('Agency: Journeys shows all seven', (await G.page.getByTestId('aj-journey').count()) === 7);
+check('Agency: Journeys shows all seven', (await G.page.getByTestId('aj-journey').count()) === 7);
 
 // ================= Free and anonymous: every category, no AI, no journey job =================
 const F = await who(creds('.data/test-free.txt')); const wf0 = await stats();

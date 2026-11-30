@@ -60,7 +60,7 @@ export default async function ScanPage({ params, searchParams }: { params: Promi
     <ScanScope value={id}><Scope>
       <ReviewPage report={report} access={access} />
       {access === 'paid' && (
-        <div className="px-5 pb-16 sm:px-10"><div className="mx-auto max-w-7xl"><ReportView report={report} initialIssueId={issue} /></div></div>
+        <div className="px-5 pb-6 sm:px-10"><div className="mx-auto max-w-7xl"><details open={!!issue} data-testid="all-findings"><summary className="min-h-11 cursor-pointer text-xl font-semibold tracking-tight text-ink">All findings on the screenshot, exports and client link</summary><div className="mt-3"><ReportView report={report} initialIssueId={issue} /></div></details></div></div>
       )}
       {access === 'paid' && report.launch && <LaunchChecks launch={report.launch} />}
       {deletable && <DeleteScan id={id} anonymous={!scan.createdBy && !scan.projectId} />}

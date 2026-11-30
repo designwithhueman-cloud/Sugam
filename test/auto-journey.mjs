@@ -3,7 +3,7 @@
 // never opened), a missing worker, an approved flow (preserved), "Watch this journey", repeated triggers, and the plans that are excluded (Free runs nothing).
 // Spawns its own worker, app and fixture sites on a copy of the seeded database. Needs Chrome, `node fixture/server.mjs` and a build. Run: node test/auto-journey.mjs  (about 5 minutes)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const { createJourneySite } = await import('../fixture/apps/journey-site.mjs');
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });   // a macOS socket quirk in Node's fetch (EINVAL on setTypeOfService) must not end a test run
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
@@ -50,7 +50,7 @@ procs.push(spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', Stri
 const BASE = `http://127.0.0.1:${APP}`; check('the app started', !!(await until(async () => (await fetch(`${BASE}/login`).catch(() => null))?.status < 500, 90000, 500)));
 
 const b = await chromium.launch(); const agency = creds('.data/test-account.txt'), free = creds('.data/test-free.txt');
-async function who(c) { const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 } }); const page = await ctx.newPage(); await page.goto(BASE + '/login'); await page.fill('input[type=email]', c.email); await page.fill('input[type=password]', c.pw); await page.locator('input[type=password]').press('Enter'); await page.waitForURL(/\/app/, { timeout: 30000 }); return { ctx, page }; }
+async function who(c) { const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 } }); await openDetails(ctx); const page = await ctx.newPage(); await page.goto(BASE + '/login'); await page.fill('input[type=email]', c.email); await page.fill('input[type=password]', c.pw); await page.locator('input[type=password]').press('Enter'); await page.waitForURL(/\/app/, { timeout: 30000 }); return { ctx, page }; }
 const A = await who(agency), Fr = await who(free);
 const api = async (u, method, p, data) => { const r = await u.ctx.request.fetch(BASE + p, { method, headers: { origin: BASE, 'content-type': 'application/json' }, ...(data !== undefined ? { data } : {}) }); return { status: r.status(), body: await r.json().catch(() => null) }; };
 const slugA = snap.slugs.agency, slugF = snap.slugs.free;
@@ -69,8 +69,9 @@ check('the Overview shows the first journey check at once (progress) with no Fin
 await A.page.locator('[data-testid=auto-journey][data-status=done]').waitFor({ timeout: 240000 });
 const c1 = await checkOf(A, scan1); const w1 = await stats();
 check('one automatic check: one discovery and one replay for each of the three journeys found', w1.discoveries - w0.discoveries === 1 && w1.runs - w0.runs === 3 && c1.journeys.length === 3 && c1.journeys.every((x) => x.status === 'done'), `discoveries +${w1.discoveries - w0.discoveries}, runs +${w1.runs - w0.runs}`);
-check('the verdict is on the Overview without visiting Journeys: it works, for the booking journey, with expected and observed', (await A.page.getByTestId('aj-verdict').first().innerText()) === 'Works' && /book|Book/.test(await A.page.getByTestId('aj-goal').first().innerText()) && await A.page.getByTestId('aj-expected-observed').first().isVisible(), await A.page.getByTestId('aj-goal').first().innerText());
-check('it says what was verified and what is not tested', (await A.page.getByTestId('aj-verified').first().innerText()).length > 20 && /Booking completion untested/.test(await A.page.getByTestId('aj-untested').first().innerText()));
+check('the verdict is on the Overview without visiting Journeys: it works, for the booking journey', (await A.page.getByTestId('aj-verdict').first().innerText()) === 'Works' && /book|Book/.test(await A.page.getByTestId('aj-goal').first().innerText()), await A.page.getByTestId('aj-goal').first().innerText());
+await A.page.goto(proj1.replace(/\?.*/, '') + '/flows'); await A.page.getByTestId('aj-expected-observed').first().waitFor({ timeout: 30000 });
+check('Journeys says what was expected and observed, what was verified and what is not tested', await A.page.getByTestId('aj-expected-observed').first().isVisible() && (await A.page.getByTestId('aj-verified').first().innerText()).length > 20 && /Booking completion untested/.test(await A.page.getByTestId('aj-untested').first().innerText()));
 check('the highest-priority journey was chosen: a booking task, read-only (clicks and waits only)', c1.journey.purpose === 'booking' && c1.candidates[0].id === c1.journey.id && c1.steps.every((s) => ['passed'].includes(s.status)));
 check('the page report finishes on its own (the scan completed)', (await scanDone(A, scan1)) === 'completed');
 // repeated triggers
@@ -82,9 +83,9 @@ await A.page.goto(proj1 + '/flows'); const det = A.page.getByTestId('aj-detail')
 check('Journeys has the details of the same check (steps of each journey), without a second run', await det.isVisible() && (await det.locator('li').count()) > 0 && (await A.page.getByTestId('aj-detail').count()) === 3 && (await stats()).runs === w1.runs);
 
 // ================= Watch this journey, then an approved flow is preserved =================
-await A.page.goto(proj1); await A.page.getByTestId('aj-journey').first().getByTestId('aj-watch').click(); await A.page.getByTestId('aj-watching').first().waitFor({ timeout: 30000 });
+await A.page.goto(proj1 + '/flows'); await A.page.getByTestId('aj-journey').first().getByTestId('aj-watch').click(); await A.page.getByTestId('aj-watching').first().waitFor({ timeout: 30000 });
 const flows1 = (await api(A, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows; const flowId = flows1[0]?.id;
-check('"Watch this journey" saves it once as an approved flow (version 1) and offers to connect a deployment', flows1.length === 1 && flows1[0].version === 1 && /Open in Journeys/.test(await A.page.getByTestId('aj-watching').first().innerText()));
+check('"Watch this journey" saves it once as an approved flow (version 1) and offers to connect a deployment', flows1.length === 1 && flows1[0].version === 1 && /Watching as/.test(await A.page.getByTestId('aj-watching').first().innerText()));
 const again2 = await api(A, 'POST', `/api/scans/${scan1}/journey-check/watch`);
 check('watching again changes nothing: the same flow comes back', again2.status === 200 && again2.body.flowId === flowId && again2.body.already === true && (await api(A, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows.length === 1);
 
@@ -101,9 +102,9 @@ const sx = await api(A, 'POST', '/api/scans', { url: `http://127.0.0.1:${EXT}/` 
 const hitsBefore = schedHits.length;
 check('external booking link: found on the page and ranked first, with "Booking link verified" and "Booking completion untested"', cx?.status === 'done' && cx.verdict === 'works' && cx.journey.external?.label === 'Book a call' && cx.verified[0] === 'Booking link verified.' && cx.untested[0] === 'Booking completion untested.', JSON.stringify({ v: cx?.verdict, j: cx?.journey?.title, ver: cx?.verified, un: cx?.untested }));
 check('…header, page and footer links to one destination are one journey, shown before the legal page, and the scheduler was never opened', cx.journey.external.foundIn.join() === 'header,footer' && cx.candidates[0].external === true && hitsBefore === 0 && schedHits.length === 0, `scheduler requests: ${schedHits.length}`);
-await A.page.goto(BASE + sx.body.next);   // the response names the project: the same address the dashboard form lands on
+await A.page.goto(BASE + sx.body.next.replace(/\?.*/, '') + '/flows');   // the response names the project; its details are on Journeys
 await A.page.getByTestId('aj-verified').first().waitFor({ timeout: 60000 });
-check('the Overview shows it: verified link and destination, completion untested', /Booking link verified/.test(await A.page.getByTestId('aj-verified').first().innerText()) && /Booking completion untested/.test(await A.page.getByTestId('aj-untested').first().innerText()));
+check('Journeys shows it: verified link and destination, completion untested', /Booking link verified/.test(await A.page.getByTestId('aj-verified').first().innerText()) && /Booking completion untested/.test(await A.page.getByTestId('aj-untested').first().innerText()));
 
 // ================= no eligible journey =================
 const sn = await api(A, 'POST', '/api/scans', { url: `http://127.0.0.1:${NONE}/` }); const cn = await finished(A, sn.body.id); const wn = await stats();

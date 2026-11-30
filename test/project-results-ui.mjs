@@ -3,7 +3,7 @@
 // project results: what changed, Page & security, History and Journeys, kept apart from the page score. Phone width has no sideways scroll.
 // Needs the app and `node fixture/server.mjs`. Run: node test/project-results-ui.mjs [baseUrl]   (about 4 minutes: several real scans)
 import crypto from 'node:crypto'; import fs from 'node:fs';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const base = process.argv[2] || 'http://127.0.0.1:3100'; const F = 'http://127.0.0.1:4200'; const HOST = '127.0.0.1:4200';
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const b = await chromium.launch(); const pw = 'Results-' + crypto.randomBytes(6).toString('hex');
@@ -46,7 +46,7 @@ check('after sign-up the claimed scan has become a project in the new account, e
 await p2.reload(); check('…and reloading does not make another', (await p2.locator('table tbody tr').filter({ hasText: HOST }).count()) === 1);
 
 // =============== a paid (Agency) account: the full project results ===============
-const creds = fs.readFileSync('.data/test-account.txt', 'utf8'); const ctx3 = await b.newContext({ viewport: { width: 1280, height: 1000 } }); const p3 = await ctx3.newPage();
+const creds = fs.readFileSync('.data/test-account.txt', 'utf8'); const ctx3 = await b.newContext({ viewport: { width: 1280, height: 1000 } }); const p3 = await ctx3.newPage(); await openDetails(ctx3);
 await p3.goto(base + '/login'); await p3.fill('input[type=email]', creds.match(/Email: (\S+)/)[1]); await p3.fill('input[type=password]', creds.match(/Password: (\S+)/)[1]); await p3.locator('input[type=password]').press('Enter'); await p3.waitForURL(/\/app/, { timeout: 30000 });
 const a1 = await post(ctx3, { url: F + '/launch/unnamed-button.html' }); check('(paid) a scan of the site joins the project that already tracks it', a1.status === 202 && !!a1.body.projectId && a1.body.created === false, JSON.stringify(a1.body));
 const pj = `${a1.body.next.replace(/\?.*/, '')}`; await p3.goto(base + a1.body.next); await p3.getByTestId('changes').waitFor({ timeout: 240000 });
@@ -56,9 +56,9 @@ check('(paid) on return it compares with the last check: nothing new or fixed, c
 const j0 = await p3.getByTestId('journeys-summary').innerText();
 check('(paid) journeys are shown apart from the page score', /separate from the page score/.test(j0));
 const tabs = await p3.getByTestId('project-tabs').getByRole('link').allInnerTexts();
-check('(paid) every project page carries the four views: Overview, Page & security, Journeys, History', tabs.join('|') === 'Overview|Page & security|Journeys|History', tabs.join('|'));
-await p3.getByTestId('project-tabs').getByRole('link', { name: 'Page & security' }).click(); await p3.getByTestId('page-findings').waitFor({ timeout: 30000 });
-check('(paid) Page & security lists findings by area, each opening its evidence, the builder fix and rescan', (await p3.getByTestId('finding').count()) >= 1 && /evidence, the fix for your builder and rescan/.test(await p3.getByTestId('finding').first().innerText()) && await p3.getByTestId('rescan').isVisible());
+check('(paid) every project page carries the four views: Overview, Findings, Journeys, History', tabs.join('|') === 'Overview|Findings|Journeys|History', tabs.join('|'));
+await p3.getByTestId('project-tabs').getByRole('link', { name: 'Findings' }).click(); await p3.getByTestId('page-findings').waitFor({ timeout: 30000 });
+check('(paid) Findings lists fixes by area, each opening its fix, with rescan', (await p3.getByTestId('finding').count()) >= 1 && /View fix/.test(await p3.getByTestId('finding').first().innerText()) && await p3.getByTestId('rescan').isVisible());
 const ran = p3.getByTestId('what-ran');
 check('(paid) …says which checks ran, and that the checks needing the owner wait until the site is confirmed', (await ran.getByTestId('check-row').count()) >= 2 && (await ran.locator('[data-status=needs_owner]').count()) === 1);
 check('(paid) …with plain check names and a separate security section', !/patchCheck/.test(await ran.innerText()) && /Security/.test(await p3.getByTestId('security-section').locator('h2').first().innerText()));
@@ -67,6 +67,6 @@ const scansIn = p3.locator('[data-testid=history-entry][data-kind=scan]');
 check('(paid) History lists the scans newest first, each with its own page score', (await scansIn.count()) >= 2 && (await scansIn.first().getByTestId('entry-score').count()) === 1);
 await p3.getByTestId('project-tabs').getByRole('link', { name: 'Journeys' }).click(); await p3.waitForURL(/\/flows/);
 check('(paid) Journeys opens from the tab and is the journeys page, not a paid-plan note', /Journeys/.test(await p3.locator('h1').first().innerText()) && !/part of Creator and Agency/.test(await p3.locator('main').innerText()));
-for (const [n, u] of [['Overview', pj], ['Page & security', pj + '/page-security'], ['History', pj + '/history']]) { await p3.setViewportSize({ width: 375, height: 812 }); await p3.goto(base + u); await p3.waitForLoadState('load'); await p3.waitForTimeout(400); check(`(paid) 375px wide: no sideways scroll on ${n}`, await noSideways(p3)); }
+for (const [n, u] of [['Overview', pj], ['Findings', pj + '/page-security'], ['History', pj + '/history']]) { await p3.setViewportSize({ width: 375, height: 812 }); await p3.goto(base + u); await p3.waitForLoadState('load'); await p3.waitForTimeout(400); check(`(paid) 375px wide: no sideways scroll on ${n}`, await noSideways(p3)); }
 await b.close();
 console.log(`${results.filter(Boolean).length} passed, ${results.filter((x) => !x).length} failed`); process.exit(results.every(Boolean) ? 0 : 1);

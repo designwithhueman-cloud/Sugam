@@ -3,7 +3,7 @@
 // the original failure. Also: pause and resume, release ids from the deployment webhook, and the same pinned version on both sides of a comparison. Real worker, real app, local receiver.
 // Run: node test/release-monitoring.mjs   (about 3 minutes; needs a build, Chrome and `node fixture/server.mjs`)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const { createJourneySite } = await import('../fixture/apps/journey-site.mjs');
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });   // a macOS socket quirk in Node's fetch (EINVAL on setTypeOfService) must not end a test run
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
@@ -25,7 +25,7 @@ procs.push(spawn('node', ['--experimental-strip-types', 'services/browser-worker
 const stats = async () => fetch(`http://127.0.0.1:${WORKER}/health`).then((r) => r.json()).catch(() => null); check('the worker started', !!(await until(async () => (await stats())?.ok, 60000, 500)));
 const BASE = `http://127.0.0.1:${APP}`; let app; const startApp = async () => { app = spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(APP)], { env, stdio: 'ignore' }); procs.push(app); return !!(await until(async () => (await fetch(`${BASE}/login`).catch(() => null))?.status < 500, 90000, 500)); };
 check('the app started', await startApp());
-const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 } }); const page = await ctx.newPage();
+const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 } }); const page = await ctx.newPage(); await openDetails(ctx);
 await page.goto(BASE + '/login'); await page.fill('input[type=email]', creds.match(/Email: (\S+)/)[1]); await page.fill('input[type=password]', creds.match(/Password: (\S+)/)[1]); await page.locator('input[type=password]').press('Enter'); await page.waitForURL(/\/app/, { timeout: 30000 });
 const api = async (method, p, data) => { const r = await ctx.request.fetch(BASE + p, { method, headers: { origin: BASE, 'content-type': 'application/json' }, ...(data !== undefined ? { data } : {}) }); return { status: r.status(), body: await r.json().catch(() => null) }; };
 const mon = async () => (await api('GET', `/api/projects/${pid}/monitoring`)).body;
