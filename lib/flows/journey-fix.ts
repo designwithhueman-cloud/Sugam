@@ -85,13 +85,18 @@ function markup(f: Failure): { html: string; before?: string } | null {
 }
 const jsx = (h: string) => h.replace(/<a href="([^"]*)">/, (_m, u: string) => `<Link href="${u}">`).replace('</a>', '</Link>');
 
+/** What every fix, in every tool, must carry: the evidence from the failed run, the outcome the journey is meant to deliver, and what the fix may not do. */
+export const CONSTRAINTS = ['Change only what this journey needs: do not remove, rename or hide any other link, button or page.', 'Do not change or weaken the success condition: make the site satisfy it.', 'Do not add a redirect, script or hidden text only to satisfy the check: a visitor must really get this outcome.'];
+export const evidenceOf = (f: Failure) => `${f.why}${f.observed ? ` Observed: ${f.observed.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`;
+export type RepairFix = ToolFix & { facts: { evidence: string; expected: string; constraints: string[] } };
+
 /** The fix for this failure, in one tool. The shape is the same one a page finding's fix has, so the report and the journey card share one look. */
-export function repairFor(f: Failure, toolId: string, adjacent: string | null = null): ToolFix | null {
+function build(f: Failure, toolId: string, adjacent: string | null): ToolFix | null {
   const tool = toolById(toolId); if (!tool) return null;
   const change = changeFor(f); const proof = proofFor(f, adjacent); const m = markup(f);
   const problem = `On ${f.startUrl}, the journey “${f.journeyTitle}” fails. ${f.why}`;
   if (tool.group === 'ai') {
-    const text = [`${problem}`, `Journey: ${f.trail.join(' → ') || f.journeyTitle}.`, `Change: ${change} Change nothing else, and do not remove or rename any other link, button or page.`, m ? `Markup it needs: ${m.html}` : '', `Check: ${proof}`].filter(Boolean).join('\n');
+    const text = [`${problem}`, `Journey: ${f.trail.join(' → ') || f.journeyTitle}.`, `Evidence: ${evidenceOf(f)}`, `Expected: ${f.expected.replace(/\.$/, '')}.`, `Change: ${change} Change nothing else, and do not remove or rename any other link, button or page.`, `Constraints: ${CONSTRAINTS.join(' ')}`, m ? `Markup it needs: ${m.html}` : '', `Check: ${proof}`].filter(Boolean).join('\n');
     return { tool, intro: `Paste this into ${tool.name}`, hint: tool.prefix!.replace(/:$/, '.'), copyLabel: 'prompt', copyText: text, text, change };
   }
   if (tool.group === 'route') return { tool, intro: 'Vercel hosts the site. Where do you edit it?', copyLabel: '', copyText: '', route: { question: 'Where do you edit this site?', options: [{ label: 'In v0', to: 'v0' }, { label: 'In the project’s source', to: 'nextjs' }] } };
@@ -137,3 +142,12 @@ export const OUTCOME_TEXT: Record<RepairOutcome, string> = {
   could_not_verify: 'Avara could not finish checking this. The journey browser was busy or a safety rule stopped it. Your fix has not been judged either way.',
   unreliable: 'This journey gives different answers on repeat runs, so the result cannot be trusted yet. Run it again.',
 };
+
+/** The fix in the person's tool, with the evidence, the intended outcome and the constraints preserved in every form: in the prompt text for AI builders, in the copied steps and a closing step for editors, and beside the snippet for code. */
+export function repairFor(f: Failure, toolId: string, adjacent: string | null = null): RepairFix | null {
+  const fx = build(f, toolId, adjacent); if (!fx) return null;
+  const facts = { evidence: evidenceOf(f), expected: f.expected.replace(/\.$/, '') + '.', constraints: CONSTRAINTS };
+  if (fx.steps) { const steps = [...fx.steps.slice(0, -1), `Constraints: ${CONSTRAINTS.join(' ')}`, fx.steps.at(-1)!]; const head = `Evidence: ${facts.evidence}\nExpected: ${facts.expected}\n`; return { ...fx, steps, copyText: head + steps.map((x, i) => `${i + 1}. ${x}`).join('\n'), facts }; }
+  if (fx.code || fx.where) return { ...fx, where: fx.where ? `${fx.where} ${CONSTRAINTS[0]} ${CONSTRAINTS[1]}` : fx.where, facts };
+  return { ...fx, facts };
+}

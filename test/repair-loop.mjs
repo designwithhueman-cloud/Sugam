@@ -74,8 +74,9 @@ const pickTool = async (id) => { await sel.selectOption(id); await card.getByTes
 await pickTool('framer'); const steps = await card.getByTestId('aj-fix-steps').innerText();
 check('Fix, Framer: the editor’s own steps, naming the sentence to restore (no prompt)', (await card.getByTestId('aj-fix-steps').locator('li').count()) >= 4 && steps.includes(PLAN_SENTENCE) && /Preview/.test(steps) && (await card.getByTestId('aj-fix-text').count()) === 0);
 await pickTool('lovable'); const lov = await card.getByTestId('aj-fix-text').innerText();
-check('Fix, Lovable: a paste-ready prompt built from the failed condition, with how it is proved', lov.includes(PLAN_SENTENCE) && /Change nothing else/.test(lov) && /Check: Press Verify repair/.test(lov) && /Contact/.test(lov) && (await rep.innerText()).includes('In Lovable chat, paste'), lov.slice(0, 160));
+check('Fix, Lovable: a paste-ready prompt built from the failed condition, with how it is proved', lov.includes(PLAN_SENTENCE) && /Change nothing else/.test(lov) && /Check: Press Verify repair/.test(lov) && /Contact/.test(lov) && /Evidence: /.test(lov) && /Expected: The page says/.test(lov) && /Constraints: .*weaken the success condition/.test(lov) && (await rep.innerText()).includes('In Lovable chat, paste'), lov.slice(0, 160));
 await pickTool('nextjs'); const code = await card.getByTestId('aj-fix-code').innerText();
+check('Fix, every tool: the evidence, what should happen and what the fix must not do are shown beside it', /Plans are coming soon/.test(await card.getByTestId('aj-fact-evidence').innerText()) && (await card.getByTestId('aj-fact-expected').innerText()).includes(PLAN_SENTENCE) && (await card.getByTestId('aj-fact-constraints').locator('li').count()) === 3 && /Constraints: /.test(steps));
 check('Fix, Next.js: the change in code, and where it goes', code.includes(`<h1>${PLAN_SENTENCE}</h1>`) && /app\/layout\.tsx/.test(await card.getByTestId('aj-fix-where').innerText()));
 check('the choice for this journey is saved on the server (not only in this browser)', (await builders(C, PID)).findings[`journey:${KEY}`] === 'nextjs' && (await builders(C, PID)).project === null);
 await card.getByTestId('aj-builder-project').click(); await card.getByTestId('aj-builder-saved').filter({ hasText: /default for every fix in this project/ }).waitFor({ timeout: 15000 });
@@ -111,11 +112,20 @@ check('Saved flow: a different tool gives that tool’s steps, saved for this fl
 await rowP.getByTestId('aj-verify').click(); const fN = rowP.locator('[data-testid=aj-repair-result][data-outcome=not_fixed]'); await fN.waitFor({ timeout: 240000 }); await idle();
 check('Saved flow, site still broken: "Target still failing"; the saved Contact flow, which passed, was re-checked and still works', /Target still failing/.test(await rowP.getByTestId('aj-target-result').innerText()) && /Adjacent journey still works: /.test(await rowP.getByTestId('aj-adjacent-result').innerText()) && (await rowP.getByTestId('aj-adjacent-result').innerText()).includes(flowC.name));
 
+// ---- acceptance: changing the assertion must never silently turn the original failure into a pass ----
+const v3 = await api(C, 'POST', `/api/flows/${flow.id}/versions`, { success: [{ type: 'url_contains', value: '/pricing' }], note: 'loosened after the failure' });
+check('(setup) after the failure the owner loosens what success means: the page no longer has to say its plan sentence (version 3)', v3.status === 201 && v3.body.version === 3, JSON.stringify(v3.body));
+await FP.reload(); await rowP.getByTestId('aj-verify').click(); await rowP.locator('[data-testid=aj-repair-result][data-outcome=not_fixed]').filter({ has: FP.getByTestId('aj-assertion-changed') }).waitFor({ timeout: 240000 }); await idle();
+const loose = await rowP.getByTestId('aj-repair-result').innerText();
+check('loosened condition: the repair is still judged against the ORIGINAL one (version 2): "Target still failing", never a pass', /Target still failing/.test(loose) && /Replayed approved version 2, the version that failed/.test(loose) && !/Target fixed/.test(loose), loose.replace(/\s+/g, ' ').slice(0, 260));
+check('loosened condition: the change is made visible (version 2 → 3) and the person is told how to check the new condition', /version 2 → 3/.test(await rowP.getByTestId('aj-assertion-changed').innerText()) && /run the journey again/.test(await rowP.getByTestId('aj-assertion-changed').innerText()));
+
 // ================= 5. a "fix" that mends Pricing but takes out the Contact link =================
 site.state.copy = {}; site.state.removed.add('/contact');
 const w2 = await stats(); await cardE.getByTestId('aj-verify').click();
 const resF = cardE.locator('[data-testid=aj-repair-result][data-outcome=fixed_but_regressed]'); await resF.waitFor({ timeout: 240000 }); await idle(); const w3 = await stats();
 check('Prove it is fixed: "Target fixed"', /Target fixed/.test(await cardE.getByTestId('aj-target-result').innerText()) && (await resF.getAttribute('data-target')) === 'fixed');
+check('the journey card shows the same notice: the approved version changed after the failure and the original condition was judged', /version 2 → 3/.test(await cardE.getByTestId('aj-assertion-changed').innerText()));
 check('Prove nothing else broke: "Adjacent journey newly failing: Contact"', /Adjacent journey newly failing: Contact/.test(await cardE.getByTestId('aj-adjacent-result').innerText()) && (await resF.getAttribute('data-adjacent')) === 'regressed' && /another journey that worked before is now failing/.test(await cardE.getByTestId('aj-repair-message').innerText()), await resF.innerText());
 check('the repaired journey was replayed once and its failing neighbour twice (a failure is confirmed once)', w3.runs - w2.runs === 3 && w3.discoveries === w2.discoveries, `runs +${w3.runs - w2.runs}`);
 

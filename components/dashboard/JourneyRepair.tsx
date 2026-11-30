@@ -7,16 +7,16 @@ import { CopyButton } from '@/components/CopyButton.tsx';
 import { TOOLS, GROUP_LABEL, toolById, type ToolGroup } from '@/lib/fix-tools.ts';
 import { repairFor, type Failure } from '@/lib/flows/journey-fix.ts';
 
-export type RepairView = { id: string; status: string; tool: string; outcome: string | null; message: string | null; flowVersion: number | null; targetResult: string | null;
+export type RepairView = { id: string; status: string; tool: string; outcome: string | null; message: string | null; flowVersion: number | null; assertionChanged: { from: number; to: number } | null; targetResult: string | null;
   adjacent: { key: string; title: string | null; result: string | null; checked: boolean } | null; targetSummary: string | null; adjacentSummary: string | null; newErrors: string[]; newFailedRequests: string[] };
 export type RepairJourney = { id: string; key: string; runId: string; journey: { title: string }; failure: Failure | null; adjacent: { key: string; title: string } | null; repair: RepairView | null; builder: { tool: string | null; source: 'finding' | 'project' | null }; observed: string | null; expected: string[] };
 const KEY = 'sugam:builder'; const wrap = '[overflow-wrap:anywhere]';
 const pre = `whitespace-pre-wrap rounded-xl bg-white p-3 font-mono text-sm leading-relaxed sm:p-4 sm:text-[15px] ${wrap}`;
 const TARGET: Record<string, { label: string; cls: string }> = {
   fixed: { label: 'Target fixed', cls: 'bg-[#dcf3e7] text-[#174a32]' }, still_failing: { label: 'Target still failing', cls: 'bg-[#fde7e1] text-[#7a1f0b]' },
-  unreliable: { label: 'Target unreliable', cls: 'bg-[#ffecc7] text-[#6b3b00]' }, could_not_verify: { label: 'Target could not be verified', cls: 'bg-[#ffecc7] text-[#6b3b00]' }, could_not_verify_after_failure: { label: 'Target could not be verified', cls: 'bg-[#ffecc7] text-[#6b3b00]' },
+  unreliable: { label: 'Target inconclusive: unreliable', cls: 'bg-[#ffecc7] text-[#6b3b00]' }, could_not_verify: { label: 'Target inconclusive: not verified', cls: 'bg-[#ffecc7] text-[#6b3b00]' }, could_not_verify_after_failure: { label: 'Target inconclusive: not verified', cls: 'bg-[#ffecc7] text-[#6b3b00]' },
 };
-const NEIGHBOUR = (r: string | null, checked: boolean) => !checked ? { label: 'Adjacent journey not re-checked', cls: 'bg-[#ffecc7] text-[#6b3b00]' } : r === 'regressed' ? { label: 'Adjacent journey newly failing', cls: 'bg-[#fde7e1] text-[#7a1f0b]' } : r === 'unreliable' ? { label: 'Adjacent journey unreliable', cls: 'bg-[#ffecc7] text-[#6b3b00]' } : { label: 'Adjacent journey still works', cls: 'bg-[#dcf3e7] text-[#174a32]' };
+const NEIGHBOUR = (r: string | null, checked: boolean) => !checked ? { label: 'Adjacent journey inconclusive: not re-checked', cls: 'bg-[#ffecc7] text-[#6b3b00]' } : r === 'regressed' ? { label: 'Adjacent journey newly failing', cls: 'bg-[#fde7e1] text-[#7a1f0b]' } : r === 'unreliable' ? { label: 'Adjacent journey inconclusive: unreliable', cls: 'bg-[#ffecc7] text-[#6b3b00]' } : { label: 'Adjacent journey still works', cls: 'bg-[#dcf3e7] text-[#174a32]' };
 
 export function JourneyRepair({ scanId, projectId, j, projectTool, onChange, verifyUrl }: { scanId?: string; projectId: string; j: RepairJourney; projectTool: string | null; onChange: () => void; verifyUrl?: string }) {   // verifyUrl: a saved flow verifies at its own address
   const [tool, setTool] = React.useState(j.builder.tool ?? 'lovable'); const [source, setSource] = React.useState(j.builder.source); const [busy, setBusy] = React.useState(false); const [err, setErr] = React.useState(''); const [saved, setSaved] = React.useState('');
@@ -66,6 +66,12 @@ export function JourneyRepair({ scanId, projectId, j, projectTool, onChange, ver
         {fx.code && <pre tabIndex={0} role="region" aria-label={fx.code.label} data-testid="aj-fix-code" className={`max-h-60 overflow-y-auto ${pre}`}>{fx.code.text}</pre>}
       </div>)}
 
+      <dl className="grid gap-2 rounded-xl bg-white/70 p-3 text-sm text-neutral-800" data-testid="aj-facts">
+        <div><dt className="font-semibold text-ink">Evidence from the failed run</dt><dd className={wrap} data-testid="aj-fact-evidence">{fx.facts.evidence}</dd></div>
+        <div><dt className="font-semibold text-ink">What should happen</dt><dd className={wrap} data-testid="aj-fact-expected">{fx.facts.expected}</dd></div>
+        <div><dt className="font-semibold text-ink">What the fix must not do</dt><dd><ul className="list-disc pl-5" data-testid="aj-fact-constraints">{fx.facts.constraints.map((c, i) => <li key={i} className={wrap}>{c}</li>)}</ul></dd></div>
+      </dl>
+
       <div className="space-y-2 border-t border-black/10 pt-3" data-testid="aj-verify-box">
         <p className={`text-base text-neutral-800 ${wrap}`}>Apply the change and publish it. Then Avara replays “{f.journeyTitle}”{j.adjacent ? <> and re-checks “{j.adjacent.title}”, which worked in this check,</> : null} to prove it.</p>
         <button type="button" onClick={() => void verify()} disabled={busy || running} data-testid="aj-verify" className="inline-flex min-h-12 items-center rounded-full bg-ink px-6 text-base font-semibold text-white hover:bg-neutral-800 disabled:opacity-70">{running ? 'Verifying…' : r ? 'Verify repair again' : 'Verify repair'}</button>
@@ -78,7 +84,8 @@ export function JourneyRepair({ scanId, projectId, j, projectTool, onChange, ver
               {nb && <span data-testid="aj-adjacent-result" className={`rounded-full px-3 py-0.5 text-sm font-semibold ${nb.cls}`}>{nb.label}{r.adjacent?.title ? `: ${r.adjacent.title}` : ''}</span>}
             </div>
             <p className="text-base font-semibold text-ink" data-testid="aj-repair-message">{r.message}</p>
-            {r.flowVersion != null && <p className="text-sm text-neutral-700">Replayed approved version {r.flowVersion}.</p>}
+            {r.flowVersion != null && <p className="text-sm text-neutral-700">Replayed approved version {r.flowVersion}, the version that failed.</p>}
+            {r.assertionChanged && <p data-testid="aj-assertion-changed" className="rounded-lg bg-[#ffecc7] p-2 text-sm font-semibold text-[#6b3b00]">What success means was changed after this failed (version {r.assertionChanged.from} → {r.assertionChanged.to}). Verify repair judges the original condition, so loosening it cannot count as a fix. To check the new condition, run the journey again.</p>}
             {r.targetSummary && <p className="text-sm text-neutral-700">{r.targetSummary}</p>}
             {r.adjacentSummary && <p className="text-sm text-neutral-700">{r.adjacent?.title}: {r.adjacentSummary}</p>}
             {r.newFailedRequests.length > 0 && <p className="text-sm text-neutral-700">New failed requests: {r.newFailedRequests.join(', ')}</p>}

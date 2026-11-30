@@ -26,12 +26,12 @@ async function whenFree<T>(call: () => Promise<T>): Promise<T> {
   for (let i = 0; ; i++) { try { return await call(); } catch (e) { if (!(e instanceof WorkerError) || e.code !== 'busy' || i >= busyTries() - 1) throw e; await sleep(busyWait()); } }
 }
 
-/** The flow a journey is replayed as: the owner's newest approved version when there is one (never edited), else the discovered path. */
-async function flowFor(projectId: string, j: Journey, startUrl: string): Promise<{ flow: Flow; flowId: string | null; version: number | null; shown: Journey } | null> {
-  const db = await getDb(); const approved = (await savedJourneys(projectId))[j.key];
-  if (approved) { const [f] = await db.select({ d: schema.flows.definition, v: schema.flows.version }).from(schema.flows).where(eq(schema.flows.id, approved.flowId)); const pf = f ? parseFlow({ ...(f.d as object), id: 'repair' }) : null; if (pf?.ok) return { flow: pf.flow, flowId: approved.flowId, version: f!.v, shown: { ...j, steps: pf.flow.steps as Journey['steps'] } }; }
-  const d = parseFlow({ ...definitionFor({ startUrl }, j, j.title), id: 'repair' }); return d.ok ? { flow: d.flow, flowId: null, version: null, shown: j } : null;
+/** A flow definition exactly as a given approved version held it. A repair is judged against the version that failed, never the newest: loosening what success means after a failure must not turn the failure into a pass. */
+async function versionDef(flowId: string, version: number): Promise<Flow | null> {
+  const db = await getDb(); const [v] = await db.select({ d: schema.flowVersions.definition }).from(schema.flowVersions).where(and(eq(schema.flowVersions.flowId, flowId), eq(schema.flowVersions.version, version)));
+  const p = v ? parseFlow({ ...(v.d as object), id: 'repair' }) : null; return p?.ok ? p.flow : null;
 }
+const currentVersion = async (flowId: string | null | undefined) => { if (!flowId) return null; const db = await getDb(); const [f] = await db.select({ v: schema.flows.version }).from(schema.flows).where(eq(schema.flows.id, flowId)); return f?.v ?? null; };
 
 /** Starts a verification for one broken journey result, or returns the one already running. */
 export async function startRepair(projectId: string, journeyRunId: string, userId: string, tool: string): Promise<{ ok: true; repairId: string; already: boolean } | Fail> {
@@ -51,7 +51,7 @@ export async function startRepair(projectId: string, journeyRunId: string, userI
 }
 
 /** What a verification replays and compares against, whichever way it was started (a scan's journey result, or a saved flow). */
-type Plan = { extra?: Record<string, unknown>; recordRunFor?: { userId: string | null }; before: FlowRun; target: { flow: Flow; flowId: string | null; version: number | null }; adj: { key: string; title: string; before: FlowRun; flow: Flow } | null };
+type Plan = { judged: { version: number | null; current: number | null }; extra?: Record<string, unknown>; recordRunFor?: { userId: string | null }; before: FlowRun; target: { flow: Flow; flowId: string | null; version: number | null }; adj: { key: string; title: string; before: FlowRun; flow: Flow } | null };
 
 async function finishRepair(id: string): Promise<void> {
   const db = await getDb(); const t = schema.journeyRepairs;
@@ -67,27 +67,31 @@ async function planForScanJourney(row: RepairRow): Promise<Plan | null> {
   const db = await getDb(); const [kid] = await db.select().from(schema.scanJourneyRuns).where(eq(schema.scanJourneyRuns.id, row.journeyRunId!));
   const [check] = await db.select().from(schema.scanJourneyChecks).where(eq(schema.scanJourneyChecks.id, kid.checkId)); const [scan] = await db.select({ url: schema.scans.url }).from(schema.scans).where(eq(schema.scans.id, check.scanId));
   const startUrl = check.startUrl ?? scan?.url ?? ''; const kids = await db.select().from(schema.scanJourneyRuns).where(eq(schema.scanJourneyRuns.checkId, check.id)).orderBy(asc(schema.scanJourneyRuns.position));
-  const target = await flowFor(row.projectId, kid.journey as unknown as Journey, startUrl); if (!target) return null;
-  const adjRow = pickAdjacent(kids.map((k) => ({ key: k.journeyKey, position: k.position, status: k.status, verdict: k.verdict, row: k })), kid.journeyKey)?.row ?? null;
-  const af = adjRow ? await flowFor(row.projectId, adjRow.journey as unknown as Journey, startUrl) : null;
-  return { before: kid.result as unknown as FlowRun, target, adj: adjRow && af ? { key: adjRow.journeyKey, title: (adjRow.journey as unknown as Journey).title, before: adjRow.result as unknown as FlowRun, flow: af.flow } : null };
+  // The journey as it was replayed (its stored steps carry the success conditions that failed), not the newest approved version.
+  const own = (k: typeof kid) => { const j = k.journey as unknown as Journey; const d = parseFlow({ ...definitionFor({ startUrl }, j, j.title), id: 'repair' }); return d.ok ? d.flow : null; };
+  const flow = own(kid); if (!flow) return null;
+  const adjRow = pickAdjacent(kids.map((k) => ({ key: k.journeyKey, position: k.position, status: k.status, verdict: k.verdict, row: k })), kid.journeyKey)?.row ?? null; const af = adjRow ? own(adjRow) : null;
+  const approved = (await savedJourneys(row.projectId))[(kid.journey as unknown as Journey).key];
+  return { judged: { version: kid.flowVersion, current: await currentVersion(approved?.flowId) }, before: kid.result as unknown as FlowRun, target: { flow, flowId: kid.savedFlowId ?? approved?.flowId ?? null, version: kid.flowVersion },
+    adj: adjRow && af ? { key: adjRow.journeyKey, title: (adjRow.journey as unknown as Journey).title, before: adjRow.result as unknown as FlowRun, flow: af } : null };
 }
 
 /** A saved flow: its newest approved version is replayed and compared with its last failed run; the neighbour is another saved flow of the project whose last run passed. */
 async function planForFlow(row: RepairRow): Promise<Plan | null> {
   const info = await flowRepairContext(row.projectId, row.flowId!); if (!info) return null;
-  const parsed = parseFlow({ ...(info.flow.definition as object), id: 'repair' }); if (!parsed.ok) return null;
-  const adj = info.adjacent ? { key: `flow:${info.adjacent.flowId}`, title: info.adjacent.title, before: info.adjacent.run, flow: info.adjacent.def } : null;
-  const failure = describeFailure(journeyOfFlow(parsed.flow as never), info.run, parsed.flow.startUrl);
-  return { extra: { failure, beforeRun: info.run }, recordRunFor: { userId: row.createdBy }, before: info.run, target: { flow: parsed.flow, flowId: info.flow.id, version: info.flow.version }, adj };
+  const flow = (await versionDef(info.flow.id, info.version)) ?? (parseFlow({ ...(info.flow.definition as object), id: 'repair' }) as { ok: true; flow: Flow }).flow; if (!flow) return null;
+  const adjFlow = info.adjacent ? ((await versionDef(info.adjacent.flowId, info.adjacent.version)) ?? info.adjacent.def) : null;   // the neighbour is replayed as the version it passed at
+  const adj = info.adjacent && adjFlow ? { key: `flow:${info.adjacent.flowId}`, title: info.adjacent.title, before: info.adjacent.run, flow: adjFlow } : null;
+  const failure = describeFailure(journeyOfFlow(flow as never), info.run, flow.startUrl);
+  return { judged: { version: info.version, current: info.flow.version }, extra: { failure, beforeRun: info.run, version: info.version }, recordRunFor: { userId: row.createdBy }, before: info.run, target: { flow, flowId: info.flow.id, version: info.version }, adj };
 }
 
 async function execute(id: string, plan: Plan): Promise<void> {
   const db = await getDb(); const t = schema.journeyRepairs; const end = (patch: Partial<RepairRow>) => db.update(t).set({ status: 'done', finishedAt: new Date(), ...patch }).where(eq(t.id, id));
-  await db.update(t).set({ flowId: plan.target.flowId, flowVersion: plan.target.version, ...(plan.adj ? { adjacentKey: plan.adj.key, adjacentTitle: plan.adj.title } : {}), ...(plan.extra ? { detail: plan.extra } : {}) }).where(eq(t.id, id));   // the baseline is stored first, so the page keeps showing the failure while the verification runs
+  await db.update(t).set({ flowId: plan.target.flowId, flowVersion: plan.target.version, ...(plan.adj ? { adjacentKey: plan.adj.key, adjacentTitle: plan.adj.title } : {}), detail: { ...plan.extra, judged: plan.judged } }).where(eq(t.id, id));   // the baseline is stored first, so the page keeps showing the failure while the verification runs
   let after: FlowRun;
   try { after = redactDeep(await settleRun(() => whenFree(() => runOnWorker(plan.target.flow)))); }
-  catch (e) { if (!(e instanceof WorkerError)) throw e; return void (await end({ outcome: 'could_not_verify', message: e.code === 'busy' ? REPAIR_BUSY_TEXT : `${e.message}`, detail: { ...plan.extra } })); }   // nothing is judged
+  catch (e) { if (!(e instanceof WorkerError)) throw e; return void (await end({ outcome: 'could_not_verify', message: e.code === 'busy' ? REPAIR_BUSY_TEXT : `${e.message}`, detail: { ...plan.extra, judged: plan.judged } })); }   // nothing is judged
   // A saved flow's verification is also a run of that flow: its history and last status show what was proved.
   let afterRunId: string | null = null; if (plan.recordRunFor && plan.target.flowId) { const [r] = await db.insert(schema.flowRuns).values({ flowId: plan.target.flowId, createdBy: plan.recordRunFor.userId, status: after.status, version: plan.target.version ?? 1, result: after as unknown as Record<string, unknown>, finishedAt: new Date() }).returning({ id: schema.flowRuns.id }); afterRunId = r?.id ?? null; }
   const cmpT = compareRuns(plan.before, after);
@@ -97,7 +101,7 @@ async function execute(id: string, plan: Plan): Promise<void> {
   }
   const outcome = adjMsg && repairOutcome(cmpT.result, null) === 'fixed_clean' ? 'could_not_verify' : repairOutcome(cmpT.result, cmpA?.result ?? null);   // a fix is "clean" only when the neighbour was actually re-checked
   const message = outcome === 'could_not_verify' && adjMsg ? `The journey works again, but the neighbouring journey could not be re-checked. ${adjMsg}` : OUTCOME_TEXT[outcome];
-  await end({ outcome, message, target: after as unknown as Record<string, unknown>, targetResult: cmpT.result, adjacent: adjAfter as unknown as Record<string, unknown> | null, adjacentResult: cmpA?.result ?? null, detail: { ...plan.extra, afterRunId, target: cmpT, adjacent: cmpA, adjacentChecked: !!cmpA } });
+  await end({ outcome, message, target: after as unknown as Record<string, unknown>, targetResult: cmpT.result, adjacent: adjAfter as unknown as Record<string, unknown> | null, adjacentResult: cmpA?.result ?? null, detail: { ...plan.extra, judged: plan.judged, afterRunId, target: cmpT, adjacent: cmpA, adjacentChecked: !!cmpA } });
 }
 
 // ---- saved flows ----
@@ -108,10 +112,10 @@ export async function flowRepairContext(projectId: string, flowId: string) {
   const newest = async (fid: string) => { const [r] = await db.select().from(schema.flowRuns).where(and(eq(schema.flowRuns.flowId, fid), ownRun, inArray(schema.flowRuns.status, ['passed', 'failed', 'blocked']))).orderBy(desc(schema.flowRuns.startedAt)).limit(1); return r ?? null; };
   const last = await newest(flow.id); if (!last) return null;
   // The baseline is the failed run. When the newest run is the one a verification just made, the baseline stays the failure that verification started from, so a second press (for example after the neighbour is fixed) still compares with the original failure.
-  let before: FlowRun | null = last.status === 'failed' && last.result ? (last.result as unknown as FlowRun) : null;
+  let before: FlowRun | null = last.status === 'failed' && last.result ? (last.result as unknown as FlowRun) : null; let version = last.version;
   if (!before) {   // the newest verification that carries a baseline (a verification that has only just started is the newest row, and may not have one yet)
     const reps = await db.select().from(schema.journeyRepairs).where(and(eq(schema.journeyRepairs.flowId, flow.id), isNull(schema.journeyRepairs.journeyRunId))).orderBy(desc(schema.journeyRepairs.createdAt)).limit(5);
-    for (const rep of reps) { const d = (rep.detail ?? {}) as { afterRunId?: string | null; beforeRun?: FlowRun }; if (d.beforeRun && (rep.status === 'running' || d.afterRunId === last.id)) { before = d.beforeRun; break; } }
+    for (const rep of reps) { const d = (rep.detail ?? {}) as { afterRunId?: string | null; beforeRun?: FlowRun; version?: number }; if (d.beforeRun && (rep.status === 'running' || d.afterRunId === last.id)) { before = d.beforeRun; version = d.version ?? version; break; } }
   }
   if (!before) return null;
   const all = await db.select().from(schema.flows).where(eq(schema.flows.projectId, projectId)).orderBy(asc(schema.flows.createdAt));
@@ -119,7 +123,7 @@ export async function flowRepairContext(projectId: string, flowId: string) {
   for (const [i, f] of all.entries()) { if (f.id === flow.id) continue; const r = await newest(f.id); if (r?.status === 'passed' && r.result) cands.push({ f, run: r, position: i }); }
   const me = all.findIndex((f) => f.id === flow.id); const nb = pickAdjacent([{ key: flow.id, position: me, status: 'done', verdict: 'broken' }, ...cands.map((c) => ({ key: c.f.id, position: c.position, status: 'done', verdict: 'works', c }))], flow.id) as { key: string; c: typeof cands[number] } | null;
   const def = nb ? parseFlow({ ...(nb.c.f.definition as object), id: 'repair' }) : null;
-  return { flow, run: before, runId: last.id, adjacent: nb && def?.ok ? { flowId: nb.c.f.id, title: nb.c.f.name, run: nb.c.run.result as unknown as FlowRun, def: def.flow } : null };
+  return { flow, run: before, version, runId: last.id, adjacent: nb && def?.ok ? { flowId: nb.c.f.id, title: nb.c.f.name, version: nb.c.run.version, run: nb.c.run.result as unknown as FlowRun, def: def.flow } : null };
 }
 
 /** Starts a verification for a saved flow whose latest run failed, or returns the one already running. */
@@ -147,8 +151,8 @@ export async function latestRepair(journeyRunId: string): Promise<RepairRow | nu
   const db = await getDb(); const [r] = await db.select().from(schema.journeyRepairs).where(eq(schema.journeyRepairs.journeyRunId, journeyRunId)).orderBy(desc(schema.journeyRepairs.createdAt)).limit(1); return r ?? null;
 }
 export function repairView(r: RepairRow | null) {
-  if (!r) return null; const d = (r.detail ?? {}) as { target?: { summary?: string; newConsoleErrors?: string[]; newFailedRequests?: string[] }; adjacent?: { summary?: string; newConsoleErrors?: string[]; newFailedRequests?: string[] } | null; adjacentChecked?: boolean };
-  return { id: r.id, status: r.status, tool: r.tool, outcome: r.outcome, message: r.message, flowVersion: r.flowVersion, targetResult: r.targetResult, adjacent: r.adjacentKey ? { key: r.adjacentKey, title: r.adjacentTitle, result: r.adjacentResult, checked: !!d.adjacentChecked } : null,
+  if (!r) return null; const d = (r.detail ?? {}) as { judged?: { version: number | null; current: number | null }; target?: { summary?: string; newConsoleErrors?: string[]; newFailedRequests?: string[] }; adjacent?: { summary?: string; newConsoleErrors?: string[]; newFailedRequests?: string[] } | null; adjacentChecked?: boolean };
+  const j = d.judged; return { id: r.id, status: r.status, tool: r.tool, outcome: r.outcome, message: r.message, flowVersion: r.flowVersion, assertionChanged: j && j.version != null && j.current != null && j.current > j.version ? { from: j.version, to: j.current } : null, targetResult: r.targetResult, adjacent: r.adjacentKey ? { key: r.adjacentKey, title: r.adjacentTitle, result: r.adjacentResult, checked: !!d.adjacentChecked } : null,
     targetSummary: d.target?.summary ?? null, adjacentSummary: d.adjacent?.summary ?? null, newErrors: [...(d.target?.newConsoleErrors ?? []), ...(d.adjacent?.newConsoleErrors ?? [])].slice(0, 5), newFailedRequests: [...(d.target?.newFailedRequests ?? []), ...(d.adjacent?.newFailedRequests ?? [])].slice(0, 5),
     startedAt: r.createdAt, finishedAt: r.finishedAt };
 }

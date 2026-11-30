@@ -46,6 +46,13 @@ check('with no neighbour that worked, the proof says nothing else could be re-ch
 const needless = repairFor(describeFailure(journey(), failA({ type: 'visible', selector: '#x' }, 'absent'), START), 'nextjs');
 check('a failure with no known markup still says exactly what to change and where to look', !needless.code && needless.copyLabel === 'change' && /Find “Pricing” in the component/.test(needless.where));
 
+// ---- evidence, intended outcome and constraints survive in every tool ----
+const { CONSTRAINTS } = await import('../lib/flows/journey-fix.ts');
+check('every tool’s fix carries the evidence, the intended outcome and the constraints (16 of 16)', all.every(({ fx }) => fx.facts?.evidence.includes('Plans are coming soon') && fx.facts.expected.includes('Simple plans for every team.') && fx.facts.constraints.length === CONSTRAINTS.length && /weaken the success condition/.test(fx.facts.constraints.join(' '))));
+check('AI prompts state Evidence, Expected and Constraints in the text that is copied', ai.every(({ fx }) => /Evidence: .*Plans are coming soon/.test(fx.text) && /Expected: The page says “Simple plans for every team\.”/.test(fx.text) && /Constraints: .*weaken the success condition/.test(fx.text)));
+check('editor steps keep them too: the copied steps open with the evidence and the outcome and carry a Constraints step before the proof', ed.every(({ fx }) => /^Evidence: /.test(fx.copyText) && /\nExpected: /.test(fx.copyText) && fx.steps.some((x) => /^Constraints: /.test(x)) && /Verify repair/.test(fx.steps.at(-1))));
+check('code options keep the constraints beside the snippet, and the snippet itself is unchanged', code.every(({ fx }) => /weaken the success condition/.test(fx.where) && fx.code.text.includes('<h1>Simple plans for every team.</h1>')));
+
 // ---- the neighbour, and the outcome ----
 const k = (key, position, verdict, status = 'done') => ({ key, position, status, verdict });
 const kids = [k('a', 0, 'works'), k('b', 1, 'works'), k('target', 2, 'broken'), k('c', 3, 'works'), k('d', 4, 'works')];

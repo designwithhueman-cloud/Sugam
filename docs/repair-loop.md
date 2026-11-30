@@ -22,6 +22,12 @@ A finding's own choice wins over the project's; with neither, the page uses what
 - Vercel: asks where the site is edited (v0 or the project's source), then the same fix;
 - code (Next.js, React, Astro, Vue, Svelte): the markup in the framework's syntax and the file it goes in. With no known address, it says what to change and does not invent one.
 
+Every fix, in every tool, carries the same three things (`CONSTRAINTS`, `evidenceOf` in `lib/flows/journey-fix.ts`; shown beside the fix as "Evidence from the failed run", "What should happen" and "What the fix must not do"):
+- **Evidence:** the failed step and what the page actually showed;
+- **Intended outcome:** the success condition that was not true;
+- **Constraints:** change only what the journey needs; do not weaken the success condition; add no redirect, script or hidden text just to satisfy the check.
+They are in the prompt text for AI builders, in the copied steps (opening lines and a Constraints step before the proof) for editors, and beside the snippet for code.
+
 ## 4. Prove it is fixed, and prove nothing else broke: Verify repair
 `POST /api/scans/[id]/journey-check/repair` (`lib/flows/repair.ts`, Creator and Agency, project members) replays:
 - the **same journey** as the same flow: the newest approved version when there is one, else the discovered path;
@@ -33,6 +39,10 @@ A finding's own choice wins over the project's; with neither, the page uses what
 | fixed | newly failing | **Target fixed** · **Adjacent journey newly failing** |
 | still failing | any | **Target still failing** (with a regression when the neighbour failed) |
 | busy worker, blocked or unreliable | not judged | "Worker busy — verification could not finish." / could not verify / unreliable |
+
+**Changing the assertion never turns the failure into a pass.** A repair is judged against the version of the journey that failed (the stored steps of the scan's result, or `flow_versions` at the failed run's version), never the newest approved version. If the owner edited what success means after the failure (version 2 → 3), the result says so ("What success means was changed after this failed…") and still judges the original condition; the new condition is checked by running the journey again, which is not a repair. The neighbour is replayed as the version it passed at.
+
+The four results are shown as fixed, still failing, newly failing (the neighbour) and inconclusive (a busy worker, a safety rule, or an unreliable run).
 
 Rules: a failed replay is repeated once to confirm it (the same settle rule as any run). A neighbour that gives different answers is not counted as broken. A fix is called clean only when the neighbour was actually re-checked.
 - **No duplicates:** one verification can run per journey result (a unique partial index). A second press, a refresh or a second tab returns the running one.
