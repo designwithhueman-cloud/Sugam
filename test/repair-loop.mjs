@@ -5,6 +5,7 @@
 //   version plus one adjacent journey that worked: not fixed -> "Target still failing"; fixed but a link the neighbour needs was removed -> "Adjacent journey newly failing"; fixed properly ->
 //   "Target fixed" and "Adjacent journey still works". A double press does not start two, a busy worker ends as "Worker busy — verification could not finish." (nothing judged), a restart
 //   interrupts and one press starts exactly one new verification. Free has no journey verification; builder choice is for project members only.
+//   The same loop works on a saved flow under "Your flows": the failed Pricing flow explains itself, offers the fix, and Verify repair compares with the original failure and the saved Contact flow.
 // Own worker, app and fixture site on a copy of the seeded database. Needs Chrome and a build. Run: node test/repair-loop.mjs  (about 8 minutes)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { chromium } from 'playwright';
@@ -50,6 +51,9 @@ check('a healthy site: every journey Works, so nothing offers a repair', c1.jour
 await C.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first().getByTestId('aj-watch').click(); await C.page.getByTestId('aj-watching').first().waitFor({ timeout: 30000 });
 const flow = (await api(C, 'GET', `/api/projects/${PID}/flows`)).body.flows[0];
 const v2 = await api(C, 'POST', `/api/flows/${flow.id}/versions`, { success: [{ type: 'url_contains', value: '/pricing' }, { type: 'text_contains', text: PLAN_SENTENCE }], note: 'The pricing page must say its plan sentence' });
+const contactTitle = c1.journeys.find((x) => x.journey.purpose === 'contact').journey.title;
+await C.page.getByTestId('aj-journey').filter({ has: C.page.getByTestId('aj-goal').filter({ hasText: contactTitle }) }).first().getByTestId('aj-watch').click(); await C.page.getByTestId('aj-watching').nth(1).waitFor({ timeout: 30000 });
+const flowC = (await api(C, 'GET', `/api/projects/${PID}/flows`)).body.flows.find((f) => f.id !== flow.id);
 check('the owner approves Pricing (version 1) and then says what success means: the page must say its plan sentence (version 2)', flow.version === 1 && v2.status === 201 && v2.body.version === 2, JSON.stringify(v2.body));
 
 // ================= 2. the site changes that sentence; the next scan finds the problem =================
@@ -93,6 +97,20 @@ check('Verify, before the site is fixed: "Target still failing"', (await resE.ge
 check('Verify: the neighbouring journey (Contact, the next one that worked) was re-checked and still works', /Adjacent journey still works: Contact/.test(await cardE.getByTestId('aj-adjacent-result').innerText()) && (await resE.getAttribute('data-adjacent')) === 'still_passing');
 check('Verify: the approved version 2 was replayed, no discovery ran, and only this journey and its neighbour were replayed (the failed one once more to confirm it)', /approved version 2/.test(await resE.innerText()) && w1.discoveries === w0.discoveries && w1.runs - w0.runs >= 3 && w1.runs - w0.runs <= 4, `runs +${w1.runs - w0.runs}`);
 
+// ================= 4b. the same loop on a saved flow under "Your flows" (a flow whose last run failed) =================
+const runFlow = async (id) => { await api(C, 'POST', `/api/flows/${id}/runs`); return until(async () => { const r = (await api(C, 'GET', `/api/flows/${id}/runs`)).body?.runs?.[0]; return r && r.status !== 'running' ? r : null; }, 180000, 1000); };
+const rp = await runFlow(flow.id); const rc = await runFlow(flowC.id); await idle();
+check('(setup) the saved Pricing flow fails its run on the changed site and the saved Contact flow passes', rp?.status === 'failed' && rc?.status === 'passed', `${rp?.status}/${rc?.status}`);
+const FP = await C.ctx.newPage(); await FP.goto(projC + '/flows'); const rowP = FP.getByTestId('flow-row').filter({ has: FP.locator('p.truncate', { hasText: flow.name }) }); const rowC = FP.getByTestId('flow-row').filter({ has: FP.locator('p.truncate', { hasText: flowC.name }) });
+await rowP.getByTestId('aj-repair').waitFor({ timeout: 60000 });
+const fwhy = await rowP.getByTestId('aj-why-text').innerText();
+check('Saved flow: the failed run is explained in plain words, and only the failed flow offers a fix', fwhy.includes(PLAN_SENTENCE) && /did not/.test(fwhy) && (await rowC.getByTestId('aj-repair').count()) === 0 && (await FP.getByTestId('flow-fix').count()) === 1, fwhy.slice(0, 160));
+check('Saved flow: the fix opens in the project’s tool (Next.js) and names the sentence to restore', (await rowP.getByTestId('aj-builder').inputValue()) === 'nextjs' && (await rowP.getByTestId('aj-builder-source').getAttribute('data-source')) === 'project' && (await rowP.getByTestId('aj-fix-code').innerText()).includes(`<h1>${PLAN_SENTENCE}</h1>`));
+await rowP.getByTestId('aj-builder').selectOption('framer'); await rowP.getByTestId('aj-builder-saved').waitFor({ timeout: 15000 });
+check('Saved flow: a different tool gives that tool’s steps, saved for this flow only', (await rowP.getByTestId('aj-fix-steps').innerText()).includes(PLAN_SENTENCE) && (await builders(C, PID)).findings[`journey:flow:${flow.id}`] === 'framer' && (await builders(C, PID)).project === 'nextjs');
+await rowP.getByTestId('aj-verify').click(); const fN = rowP.locator('[data-testid=aj-repair-result][data-outcome=not_fixed]'); await fN.waitFor({ timeout: 240000 }); await idle();
+check('Saved flow, site still broken: "Target still failing"; the saved Contact flow, which passed, was re-checked and still works', /Target still failing/.test(await rowP.getByTestId('aj-target-result').innerText()) && /Adjacent journey still works: /.test(await rowP.getByTestId('aj-adjacent-result').innerText()) && (await rowP.getByTestId('aj-adjacent-result').innerText()).includes(flowC.name));
+
 // ================= 5. a "fix" that mends Pricing but takes out the Contact link =================
 site.state.copy = {}; site.state.removed.add('/contact');
 const w2 = await stats(); await cardE.getByTestId('aj-verify').click();
@@ -100,6 +118,10 @@ const resF = cardE.locator('[data-testid=aj-repair-result][data-outcome=fixed_bu
 check('Prove it is fixed: "Target fixed"', /Target fixed/.test(await cardE.getByTestId('aj-target-result').innerText()) && (await resF.getAttribute('data-target')) === 'fixed');
 check('Prove nothing else broke: "Adjacent journey newly failing: Contact"', /Adjacent journey newly failing: Contact/.test(await cardE.getByTestId('aj-adjacent-result').innerText()) && (await resF.getAttribute('data-adjacent')) === 'regressed' && /another journey that worked before is now failing/.test(await cardE.getByTestId('aj-repair-message').innerText()), await resF.innerText());
 check('the repaired journey was replayed once and its failing neighbour twice (a failure is confirmed once)', w3.runs - w2.runs === 3 && w3.discoveries === w2.discoveries, `runs +${w3.runs - w2.runs}`);
+
+await rowP.getByTestId('aj-verify').click(); const fR = rowP.locator('[data-testid=aj-repair-result][data-outcome=fixed_but_regressed]'); await fR.waitFor({ timeout: 240000 }); await idle();
+check('Saved flow, Pricing mended but Contact’s link gone: "Target fixed" and "Adjacent journey newly failing"', /Target fixed/.test(await rowP.getByTestId('aj-target-result').innerText()) && /Adjacent journey newly failing: /.test(await rowP.getByTestId('aj-adjacent-result').innerText()));
+check('Saved flow: the verification is also a run of that flow, so its last result now says Passed, and the proof stays on screen', /Passed/i.test(await rowP.innerText()) && (await rowP.getByTestId('aj-repair-result').getAttribute('data-outcome')) === 'fixed_but_regressed');
 
 // ================= 6. the real fix =================
 site.state.removed.delete('/contact'); const w4 = await stats(); await cardE.getByTestId('aj-verify').click();
@@ -109,6 +131,13 @@ check('both journeys passed first time, so each ran once', w5.runs - w4.runs ===
 check('the original scan result is history: the card still says Broken, with the repair under it', (await cardE.getByTestId('aj-verdict').innerText()) === 'Broken');
 await C.page.reload(); await C.page.getByTestId('aj-journey').filter({ hasText: /pricing/i }).first().locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]').waitFor({ timeout: 60000 });
 check('after a refresh the latest proof is still shown, and nothing ran', (await stats()).runs === w5.runs);
+
+await rowP.getByTestId('aj-verify').click(); const fG = rowP.locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]'); await fG.waitFor({ timeout: 240000 }); await idle();
+check('Saved flow, properly fixed: "Target fixed" and "Adjacent journey still works", compared with the ORIGINAL failure (so a second press still works)', /Target fixed/.test(await rowP.getByTestId('aj-target-result').innerText()) && /Adjacent journey still works/.test(await rowP.getByTestId('aj-adjacent-result').innerText()));
+await FP.reload(); await rowP.locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]').waitFor({ timeout: 60000 });
+check('Saved flow: after a refresh the proof is still shown', true);
+const flowRuns = (await api(C, 'GET', `/api/flows/${flow.id}/runs`)).body.runs;
+check('Saved flow: its run history holds the verification runs, newest passed', flowRuns[0].status === 'passed' && flowRuns.length >= 4, flowRuns.map((r) => r.status).join());
 
 // ================= 7. a busy worker: nothing is judged =================
 site.state.slowMs = 14000; const hold = fetch(`http://127.0.0.1:${WORKER}/run`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ id: 'hold', name: 'hold', startUrl: `${URL0}slow`, steps: [{ id: 'h0', action: 'wait_for', selector: 'body', timeoutMs: 1000, expect: [] }] }) }).catch(() => null);
@@ -147,6 +176,7 @@ if ((await C.page.getByTestId('see-fix').count()) > 1) { const second = await op
 const contact = ofPurpose(c2, 'contact');
 const r409 = await api(C, 'POST', `/api/scans/${sc2}/journey-check/repair`, { journeyId: contact.id, tool: 'lovable' });
 check('a journey that works cannot be "repaired" (409), and an unknown tool is refused (400)', r409.status === 409 && r409.body?.error === 'not_broken' && (await api(C, 'POST', `/api/scans/${sc2}/journey-check/repair`, { journeyId: P.id, tool: 'notepad' })).status === 400);
+check('a saved flow that passed cannot be "repaired" (409)', (await api(C, 'POST', `/api/flows/${flowC.id}/repair`, { tool: 'lovable' })).status === 409);
 check('builder choices are validated: bad tool, bad scope, bad subject are refused (400)', (await api(C, 'PUT', `/api/projects/${PID}/builder`, { scope: 'project', tool: 'notepad' })).status === 400 && (await api(C, 'PUT', `/api/projects/${PID}/builder`, { scope: 'galaxy', tool: 'lovable' })).status === 400 && (await api(C, 'PUT', `/api/projects/${PID}/builder`, { scope: 'finding', subject: 'x y', tool: 'lovable' })).status === 400 && (await api(C, 'PUT', `/api/projects/${PID}/builder`, { scope: 'project', tool: null })).status === 400);
 check('a cross-site request is refused (403) and a signed-out one is 401', (await api(C, 'PUT', `/api/projects/${PID}/builder`, { scope: 'project', tool: 'lovable' }, { origin: 'http://evil.example' })).status === 403 && (await (async () => { const a = await b.newContext(); const r = await a.request.fetch(`${BASE}/api/projects/${PID}/builder`); const s = r.status(); await a.close(); return s; })()) === 401);
 const F = await who(creds('.data/test-free.txt')); const FPID = snap.projects.free; const wf0 = await stats();

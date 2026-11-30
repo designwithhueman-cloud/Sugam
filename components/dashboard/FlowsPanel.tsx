@@ -7,6 +7,9 @@ import { blockedSummary, compareRuns, plainStep } from '@/packages/flow-engine/i
 import { Badge, StepList } from './flow-steps.tsx';
 import { describeAssertion, handoffNoun, successOf } from '@/packages/flow-engine/journeys.ts';
 import type { Assertion, DiscoveryResult, Journey } from '@/packages/contracts/index.ts';
+import { JourneyRepair, type RepairJourney, type RepairView } from './JourneyRepair.tsx';
+
+type FlowFix = { failure: RepairJourney['failure']; adjacent: { key: string; title: string } | null; repair: RepairView | null; builder: RepairJourney['builder']; projectTool: string | null };
 
 type Row = { id: string; name: string; version: number; steps: number; startUrl: string; success?: string[]; handoff?: string | null; lastRun: { status: string; at: string } | null };
 type Proposal = { id: string; flowId: string; kind: string; reason: string };
@@ -25,6 +28,9 @@ const EXAMPLE = JSON.stringify({ name: 'Open the pricing page', startUrl: 'https
 export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [], siteUrl = null, canCompare = false, openId = null }: { openId?: string | null; projectId: string; canDelete: boolean; initial: Row[]; initialProposals?: Proposal[]; siteUrl?: string | null; canCompare?: boolean }) {
   const [cmp, setCmp] = React.useState<Record<string, Cmp | undefined>>({}); const [cmpBusy, setCmpBusy] = React.useState<string | null>(null);
   const [deps, setDeps] = React.useState<Dep[]>([]);
+  // A flow whose last run failed shows what broke, the fix for the person's tool, and Verify repair: the same loop as a journey of the automatic check.
+  const [fixes, setFixes] = React.useState<Record<string, FlowFix | null>>({});
+  const loadFix = React.useCallback(async (id: string) => { const g = await fetch(`/api/flows/${id}/repair`).then((x) => x.json()).catch(() => null); setFixes((x) => ({ ...x, [id]: (g?.repair as FlowFix | null) ?? null })); }, []);
   const [rows, setRows] = React.useState(initial); const [proposals, setProposals] = React.useState<Proposal[]>(initialProposals);
   const [disc, setDisc] = React.useState<Disc | null>(null); const [finding, setFinding] = React.useState(false); const [conds, setConds] = React.useState<Record<string, Cond[]>>({}); const [extra, setExtra] = React.useState<Record<string, string>>({}); const [jname, setJname] = React.useState<Record<string, string>>({});
   const [json, setJson] = React.useState(EXAMPLE); const [msg, setMsg] = React.useState<string | null>(null); const [busy, setBusy] = React.useState<string | null>(null);
@@ -32,6 +38,12 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
   // the newest run, and the finished run before it, which a before/after comparison needs
   // only runs of the same approved version are compared: a new version starts a fresh baseline
   function take(id: string, list: Run[] | undefined) { const latest = list?.[0]; if (latest) setRuns((x) => ({ ...x, [id]: latest })); setPrev((x) => ({ ...x, [id]: list?.slice(1).find((r) => r.result && (r.status === 'passed' || r.status === 'failed' || r.status === 'blocked') && (r.version ?? 1) === (latest?.version ?? 1)) })); }
+
+  // first load: every flow is read, so a proof made earlier is still shown after a refresh
+  const failedKey = rows.map((r) => `${r.id}:${r.lastRun?.status}:${r.lastRun?.at}`).join('|');
+  React.useEffect(() => { for (const r of rows) if (!(r.id in fixes) || r.lastRun?.status === 'failed' || fixes[r.id]) void loadFix(r.id); }, [failedKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const verifying = Object.values(fixes).some((x) => x?.repair?.status === 'running');
+  React.useEffect(() => { if (!verifying) return; const t = setInterval(() => { for (const [id, x] of Object.entries(fixes)) if (x?.repair?.status === 'running') void loadFix(id); void reload(); }, 2000); return () => clearInterval(t); }, [verifying, fixes, loadFix]);
 
   async function api(method: string, path: string, body?: unknown) {
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
@@ -118,6 +130,8 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
                   {canDelete && <Button size="sm" variant="ghost" onClick={() => remove(f.id)} aria-label={`Delete ${f.name}`}>Delete</Button>}</div>
               </div>
               {proposals.filter((p) => p.flowId === f.id).map((p) => <div key={p.id} data-testid="flow-proposal" data-kind={p.kind} className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><p className="font-semibold">{p.kind === 'changed' ? 'Your site changed: review the proposed change' : p.kind === 'corrected' ? 'Avara found a mismatch in this journey: review the corrected version' : 'This journey was not found on your site'}</p><p className="mt-1">{p.reason}</p><p className="mt-1">Your approved flow (version {f.version}) keeps running until you accept a change.</p><div className="mt-2 flex gap-2">{(p.kind === 'changed' || p.kind === 'corrected') && <Button size="sm" disabled={busy === `p-${p.id}`} onClick={() => decide(p, 'accept')}>Approve as version {f.version + 1}</Button>}<Button size="sm" variant="outline" disabled={busy === `p-${p.id}`} onClick={() => decide(p, 'dismiss')}>Keep the approved flow</Button></div></div>)}
+              {fixes[f.id]?.failure && <div data-testid="flow-fix"><JourneyRepair projectId={projectId} verifyUrl={`/api/flows/${f.id}/repair`} projectTool={fixes[f.id]!.projectTool} onChange={() => { void loadFix(f.id); void reload(); }}
+                j={{ id: f.id, key: `flow:${f.id}`, runId: f.id, journey: { title: f.name }, failure: fixes[f.id]!.failure, adjacent: fixes[f.id]!.adjacent, repair: fixes[f.id]!.repair, builder: fixes[f.id]!.builder, observed: null, expected: [] }} /></div>}
               {cmp[f.id]?.status === 'done' && cmp[f.id]!.detail && compareCard(cmp[f.id]!)}
               {open === f.id && <div className="mt-4 border-t border-slate-200 pt-3" data-testid="flow-result">
                 {!r ? <p className="text-sm text-slate-600">No runs yet.</p> : <>

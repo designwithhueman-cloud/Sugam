@@ -42,9 +42,16 @@ Rules: a failed replay is repeated once to confirm it (the same settle rule as a
 
 Tables: `builder_choices`, `journey_repairs` (migration `0021_repair_loop.sql`).
 
+## Saved flows ("Your flows" on Journeys)
+A saved flow whose last run failed (a manual run or a scheduled check) gets the same panel under its row: why it broke, the fix for the person's tool, and Verify repair (`GET/POST /api/flows/[id]/repair`).
+- The newest approved version is replayed and compared with the failed run; the neighbour is another saved flow of the project whose newest run passed.
+- The verification is also recorded as a run of the flow, so its last result and history show what was proved. The baseline stays the original failure, so pressing again (for example after the neighbour is fixed) still compares with it.
+- The proof stays under the row until the flow is run again. After a refresh it is still there.
+- A flow that passed cannot be verified (409). The builder choice for a flow is saved for that flow (`journey:flow:<id>`).
+
 ## Not built
 - Applying the fix for you: Avara writes it, you apply it in your tool.
 - Choosing which journey is adjacent: it is picked by position in the check, not by a graph of shared pages.
 - A repair loop for page findings: those are proved by Rescan (`docs/project-results.md`); only their builder choice is saved per finding.
 
-Tests: `test/journey-fix.mjs` (the pure parts: failure kinds, a fix in each of the sixteen tools, the neighbour, the outcome) and `test/repair-loop.mjs` (through the UI: find, why, builder per journey, project and finding, not fixed, fixed but a neighbour broke, fixed clean, busy worker, double press, restart, access).
+Tests: `test/journey-fix.mjs` (the pure parts: failure kinds, a fix in each of the sixteen tools, the neighbour, the outcome) and `test/repair-loop.mjs` (through the UI: find, why, builder per journey, project and finding, not fixed, fixed but a neighbour broke, fixed clean, busy worker, double press, restart, access, and the same loop on saved flows).

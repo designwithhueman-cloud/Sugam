@@ -49,6 +49,12 @@ export function describeFailure(journey: Journey, run: FlowRun | null | undefine
   return { ...base, kind: 'unknown' };
 }
 
+/** A saved flow read as a journey, so the same reading of a failure applies to it: its steps are the journey's steps, its name the journey's title. */
+export function journeyOfFlow(f: { id: string; name: string; startUrl: string; steps: { id: string; action: string; label?: string; selector?: string; url?: string; expect?: unknown[] }[] }): Journey {
+  const words = (s: (typeof f.steps)[number]) => s.label ?? (s.action === 'click' ? `Click ${s.selector}` : s.action === 'goto' ? `Open ${s.url}` : s.action === 'fill' ? `Fill ${s.selector}` : s.action === 'press' ? 'Press a key' : s.action === 'reload' ? 'Reload the page' : `Wait for ${s.selector}`);
+  return { id: f.id, key: `flow:${f.id}`, purpose: 'other', title: f.name, steps: f.steps as unknown as Journey['steps'], observed: ['Open ' + f.startUrl, ...f.steps.map(words)], finalUrl: f.startUrl, finalTitle: f.name };
+}
+
 /** What has to change, in one sentence, for this failure. */
 export function changeFor(f: Failure): string {
   const l = f.label ? `“${f.label}”` : 'the link or button this journey clicks';

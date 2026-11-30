@@ -18,7 +18,7 @@ const TARGET: Record<string, { label: string; cls: string }> = {
 };
 const NEIGHBOUR = (r: string | null, checked: boolean) => !checked ? { label: 'Adjacent journey not re-checked', cls: 'bg-[#ffecc7] text-[#6b3b00]' } : r === 'regressed' ? { label: 'Adjacent journey newly failing', cls: 'bg-[#fde7e1] text-[#7a1f0b]' } : r === 'unreliable' ? { label: 'Adjacent journey unreliable', cls: 'bg-[#ffecc7] text-[#6b3b00]' } : { label: 'Adjacent journey still works', cls: 'bg-[#dcf3e7] text-[#174a32]' };
 
-export function JourneyRepair({ scanId, projectId, j, projectTool, onChange }: { scanId: string; projectId: string; j: RepairJourney; projectTool: string | null; onChange: () => void }) {
+export function JourneyRepair({ scanId, projectId, j, projectTool, onChange, verifyUrl }: { scanId?: string; projectId: string; j: RepairJourney; projectTool: string | null; onChange: () => void; verifyUrl?: string }) {   // verifyUrl: a saved flow verifies at its own address
   const [tool, setTool] = React.useState(j.builder.tool ?? 'lovable'); const [source, setSource] = React.useState(j.builder.source); const [busy, setBusy] = React.useState(false); const [err, setErr] = React.useState(''); const [saved, setSaved] = React.useState('');
   React.useEffect(() => { if (j.builder.tool) return; try { const s = localStorage.getItem(KEY); if (s && TOOLS.some((x) => x.id === s)) setTool(s); } catch { /* optional */ } }, [j.builder.tool]);
   const f = j.failure; const fx = f ? repairFor(f, tool, j.adjacent?.title ?? null) : null; const r = j.repair; const running = r?.status === 'running';
@@ -30,7 +30,7 @@ export function JourneyRepair({ scanId, projectId, j, projectTool, onChange }: {
   async function useForProject() { setErr(''); const res = await put({ scope: 'project', tool }); if (res.ok) { setSaved(`${toolById(tool)?.name} is now the default for every fix in this project.`); onChange(); } else setErr('Could not save your tool.'); }
   async function verify() {
     setBusy(true); setErr('');
-    try { const res = await fetch(`/api/scans/${scanId}/journey-check/repair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ journeyId: j.id, tool }) }); const b = await res.json(); if (!res.ok) throw new Error(b.message || 'Could not start the check.'); onChange(); }
+    try { const res = await fetch(verifyUrl ?? `/api/scans/${scanId}/journey-check/repair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(verifyUrl ? { tool } : { journeyId: j.id, tool }) }); const b = await res.json(); if (!res.ok) throw new Error(b.message || 'Could not start the check.'); onChange(); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
   if (!f || !fx) return null;

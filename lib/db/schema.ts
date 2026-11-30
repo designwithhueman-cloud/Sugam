@@ -701,7 +701,7 @@ export const builderChoices = pgTable('builder_choices', {
 export const journeyRepairs = pgTable('journey_repairs', {
   id: uuid('id').primaryKey().defaultRandom(),
   projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
-  journeyRunId: uuid('journey_run_id').notNull().references(() => scanJourneyRuns.id, { onDelete: 'cascade' }),
+  journeyRunId: uuid('journey_run_id').references(() => scanJourneyRuns.id, { onDelete: 'cascade' }),   // null: the repair is for a saved flow (flow_id), not for a scan's journey result
   journeyKey: text('journey_key').notNull(), tool: text('tool').notNull(),
   status: text('status').notNull().default('running'),          // running | done | error
   outcome: text('outcome'), message: text('message'),            // fixed_clean | fixed_but_regressed | not_fixed | not_fixed_and_regressed | could_not_verify | unreliable
@@ -710,4 +710,4 @@ export const journeyRepairs = pgTable('journey_repairs', {
   adjacentKey: text('adjacent_key'), adjacentTitle: text('adjacent_title'), adjacentResult: text('adjacent_result'), adjacent: jsonb('adjacent').$type<Record<string, unknown>>(),
   detail: jsonb('detail').$type<Record<string, unknown>>(),
   createdBy: uuid('created_by'), createdAt: ts('created_at').notNull().defaultNow(), finishedAt: ts('finished_at'),
-}, (t) => [index('journey_repairs_run_idx').on(t.journeyRunId, t.createdAt), uniqueIndex('journey_repairs_one_running').on(t.journeyRunId).where(sql`status = 'running'`)]);
+}, (t) => [index('journey_repairs_run_idx').on(t.journeyRunId, t.createdAt), uniqueIndex('journey_repairs_one_running').on(t.journeyRunId).where(sql`status = 'running'`), uniqueIndex('journey_repairs_flow_one_running').on(t.flowId).where(sql`status = 'running' and journey_run_id is null`)]);
