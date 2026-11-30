@@ -46,7 +46,7 @@ const dbB = copy('b');
 procs.push(spawn('node', ['--experimental-strip-types', 'services/browser-worker/server.ts'], { env: { ...process.env, PORT: String(WORKER), WORKER_TOKEN: TOKEN, ALLOW_PRIVATE_HOSTS: ALLOW }, stdio: 'ignore' }));
 const stats = async () => (await fetch(`http://127.0.0.1:${WORKER}/health`).then((r) => r.json()).catch(() => null));
 check('the worker started', !!(await until(async () => (await stats())?.ok, 60000, 500)));
-procs.push(spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(APP)], { env: { ...process.env, PGLITE_DIR: dbB, WORKER_URL: `http://127.0.0.1:${WORKER}`, WORKER_TOKEN: TOKEN, ALLOW_PRIVATE_HOSTS: ALLOW, AVARA_AI: 'off', AVARA_PERF: 'off', AUTO_BUSY_WAIT_MS: '1000', DISCOVERY_PER_WINDOW: '60', FLOW_RUNS_PER_WINDOW: '100', FLOW_COMPARISONS_PER_WINDOW: '100', SCAN_RATE_LIMIT: '200' }, stdio: 'ignore' }));
+procs.push(spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(APP)], { env: { ...process.env, PGLITE_DIR: dbB, WORKER_URL: `http://127.0.0.1:${WORKER}`, WORKER_TOKEN: TOKEN, ALLOW_PRIVATE_HOSTS: ALLOW, AVARA_AI: 'off', AVARA_PERF: 'off', AUTO_BUSY_WAIT_MS: '1000', AUTO_BUSY_TRIES: '20', DISCOVERY_PER_WINDOW: '60', FLOW_RUNS_PER_WINDOW: '100', FLOW_COMPARISONS_PER_WINDOW: '100', SCAN_RATE_LIMIT: '200' }, stdio: 'ignore' }));
 const BASE = `http://127.0.0.1:${APP}`; check('the app started', !!(await until(async () => (await fetch(`${BASE}/login`).catch(() => null))?.status < 500, 90000, 500)));
 
 const b = await chromium.launch(); const agency = creds('.data/test-account.txt'), free = creds('.data/test-free.txt');
