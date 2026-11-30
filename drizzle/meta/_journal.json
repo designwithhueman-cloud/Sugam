@@ -141,6 +141,13 @@
       "when": 1795941200000,
       "tag": "0019_monitoring",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796027600000,
+      "tag": "0020_multi_journey",
+      "breakpoints": true
     }
   ]
 }

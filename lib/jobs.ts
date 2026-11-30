@@ -36,8 +36,8 @@ export async function runScanJob(scanId: string): Promise<void> {
   const progress = (step: string, percent: number, stages?: import('../scanner/scanner.ts').ScanStages) => db.update(schema.scans).set({ progress: { step, percent, ...(stages ? { stages } : {}) } }).where(eq(schema.scans.id, scanId)).then(() => undefined, (e) => { logError(`progress not saved ${scanId}`, e); });
   await db.update(schema.scans).set({ status: 'running', startedAt: new Date(), progress: { step: 'Starting browser', percent: 5 } }).where(eq(schema.scans.id, scanId));
   try {
-    // What this plan runs, decided once from the one entitlement policy (lib/plans.ts), BEFORE anything is measured: Free skips lab performance, AI,
-    // and every category outside UX, design, accessibility and the mobile checks that measure them. A scan made before this policy has no such skips.
+    // What this plan runs, decided once from the one entitlement policy (lib/plans.ts), BEFORE anything is measured: Free skips AI (and journey jobs, which are scheduled
+    // elsewhere); it measures every category. A scan made under the earlier Free scope keeps its saved skips.
     const plan = await planForScan(scanId); const scope = scanScope(plan);
     const outsideLabels = new Set(scope.outside.map((id) => CATEGORIES[id as keyof typeof CATEGORIES]?.label).filter(Boolean) as string[]);
     const out = await scanUrl(scan.url, scan.standard, (s, p, st) => { void progress(s, p, st); }, { goal: scan.goal ?? null, perf: scope.performance, perfRuns: scan.rescanOf ? 3 : 1, onBlocker: (b) => { void saveEarlyBlocker(scanId, b); } });

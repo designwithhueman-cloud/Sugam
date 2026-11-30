@@ -54,6 +54,8 @@ export type Report = {
   avara?: AvaraReport | null;
   review?: ReviewReport | null;
   unlockedIssueId?: string | null;  // free plan: the one finding left fully open
+  /** Free plan, scan with no owner yet: the top finding is open with its evidence but its fix is withheld until the scan is claimed by an account. */
+  fixLocked?: 'signup' | null;
   locked?: boolean;   // free plan: redacted on the server (no elements, screenshots or fixes)
   /** Avara Launch Scanner rows (paid plans only; null on the free plan and on scans made before the pack). */
   launch?: import('./launch/view.ts').LaunchReport;

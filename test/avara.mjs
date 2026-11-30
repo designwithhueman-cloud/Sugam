@@ -4,19 +4,21 @@
 //   failed <analyzer> : the server runs with AVARA_FAIL_ANALYZER=<analyzer>; the report must still be usable
 // Needs the app (port 3100, ALLOW_PRIVATE_HOSTS=127.0.0.1:4200) and `node fixture/server.mjs`.
 import { chromium } from 'playwright';
+import { ownThisReport, toScanPage } from './support/free-account.mjs';
 import fs from 'node:fs';
 const base = process.env.BASE || 'http://localhost:3100'; const mode = process.argv[2] || 'main'; const analyzer = process.argv[3];
 const dir = new URL('../fixture/site/avara/', import.meta.url).pathname; const out = new URL('../audit-output/', import.meta.url).pathname;
 const live = (variant) => fs.copyFileSync(dir + variant + '.html', dir + 'live.html');
 const results = []; const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] }); const p = await ctx.newPage();
-const URL_ = 'http://127.0.0.1:4200/avara/live.html';
+const URL_ = 'http://127.0.0.1:4200/avara/live.html'; let owned = false;   // an anonymous report withholds the fix; the first report is claimed by signing up, as a visitor would
 
 async function scan(goal) {
   await p.goto(base + '/website-accessibility-checker'); await p.fill('#hero-url', URL_);
   if (goal) { await p.getByText('Scan settings').first().click(); await p.fill('#hero-goal', goal); }
-  await p.getByRole('button', { name: /Scan my page free/ }).first().click();
-  await p.waitForFunction(() => document.querySelector('[data-testid=primary],[data-testid=no-issues]') || /We could not review/i.test(document.body.innerText), null, { timeout: 240000 });
+  await p.getByRole('button', { name: /Scan my page free/ }).first().click(); await toScanPage(p, base);
+  const ready = () => p.waitForFunction(() => document.querySelector('[data-testid=primary],[data-testid=no-issues]') || /We could not review/i.test(document.body.innerText), null, { timeout: 240000 });
+  await ready(); if (!owned) { owned = true; await ownThisReport(p, base); await ready(); }
   return p.url();
 }
 async function rescanFrom(url) {

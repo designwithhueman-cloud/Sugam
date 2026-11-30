@@ -167,7 +167,7 @@ async function loadReportRaw(scanId: string, opts: { shareToken?: string } = {})
   // The page summary is built from the full report, before redaction, so Free and Paid see the same score, breakdown and totals.
   report.pageSummary = pageSummary(report);
   // Entitlements are applied here so no caller can hand a locked report to the browser by accident.
-  return hasFeature(await planForScan(scanId), 'full_report') ? report : redactReport(report);
+  return hasFeature(await planForScan(scanId), 'full_report') ? report : redactReport(report, { fixOpen: !!scan.createdBy });
 }
 
 /** The report as shown, exported and shared. Rows stored before masking existed are masked here, on read. */

@@ -24,6 +24,7 @@ const TIER = { fix_immediately: 'Fix now', fix_before_launch: 'Fix before launch
 const OUT = { fixed: ['Fixed', CheckCircle2, 'bg-[#d9f56e] text-ink'], still_present: ['Still there', CircleAlert, 'bg-[#fde7e1] text-[#7a1f0b]'], could_not_verify: ['Couldn’t verify', CircleHelp, 'bg-[#f1f0ec] text-ink'] } as const;
 const dateOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null);
 const LOCK = 'The fix for this item is part of a paid plan. Your first fix is free.';
+const SIGNUP_LOCK = 'The fix is not on this page yet. Create a free account and this same report opens one fix, written for the builder you use.';
 
 function Technical({ item }: { item: Item }) {
   return (
@@ -133,7 +134,7 @@ export function ReviewPage({ report, access, mode = 'owner' }: { report: Report;
                 <h2 id="first-h" className={`mt-3 text-balance text-[1.9rem] font-semibold leading-[1.1] tracking-[-0.025em] text-ink sm:text-4xl ${wrap}`} data-testid="headline">{p.title}</h2>
                 <p className={`mt-3 text-base text-neutral-800 sm:mt-4 sm:text-lg ${wrap}`} data-testid="location"><span className="font-semibold text-ink">Where: </span>{p.location}</p>
                 <p className={`mt-3 max-w-2xl text-lg leading-relaxed text-ink sm:text-xl ${wrap}`} data-testid="sentence">{p.sentence}</p>
-                <div className="mt-5 sm:mt-7"><SeeFix id="primary" findingId={p.id} fixes={p.fixes} scanId={report.id} lockedNote={LOCK} canRescan={canRescan} /></div>
+                <div className="mt-5 sm:mt-7"><SeeFix id="primary" findingId={p.id} fixes={p.fixes} scanId={report.id} lockedNote={report.fixLocked === 'signup' ? SIGNUP_LOCK : LOCK} signupHref={report.fixLocked === 'signup' ? `/signup?next=${encodeURIComponent(`/scans/${report.id}`)}` : undefined} canRescan={canRescan} /></div>
                 {p.sharedBy > 0 && <p className="mt-4 text-base text-neutral-700">One change fixes this and {p.sharedBy} related finding{p.sharedBy === 1 ? '' : 's'}.</p>}
               </div>
               {(p.shot ?? topShot) && <ScreenshotCrop shot={(p.shot ?? topShot)!} />}
@@ -194,7 +195,7 @@ export function ReviewPage({ report, access, mode = 'owner' }: { report: Report;
         {access !== 'paid' && mode === 'owner' && (
           <section aria-labelledby="up-h" className="mt-14 rounded-[1.75rem] bg-[#e6f9b6] p-7 sm:p-9" data-testid="upgrade">
             <h2 id="up-h" className="text-2xl font-semibold tracking-tight text-ink">Unlock every finding and fix</h2>
-            <p className="mt-2 max-w-2xl text-lg text-ink">This free scan checked UX, design and accessibility (with the mobile checks that measure them), used no AI, and gave you the score, the counts and your first fix. Creator adds performance, the Launch check, journeys and AI-assisted checks for your site, and opens every finding and fix. Agency does it across client projects, with shareable reports.</p>
+            <p className="mt-2 max-w-2xl text-lg text-ink">This free scan reviewed this one page across every category, used no AI and started no journey checks. It gave you the score, the counts and the top finding with its evidence, and a free account opens one fix for your builder. Creator adds the Launch check, AI-assisted checks and journeys for your site (one URL finds and replays every public journey), and opens every finding and fix. Agency does it across client projects, with shareable reports.</p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Link href="/upgrade?plan=site" className="inline-flex min-h-12 items-center rounded-full bg-ink px-6 text-lg font-semibold text-white hover:bg-neutral-800" data-testid="join-creator">Join Creator waitlist</Link>
               <Link href="/upgrade?plan=agency" className="inline-flex min-h-12 items-center rounded-full border-2 border-ink px-6 text-lg font-semibold text-ink hover:bg-white/60" data-testid="join-agency">Join Agency waitlist</Link>

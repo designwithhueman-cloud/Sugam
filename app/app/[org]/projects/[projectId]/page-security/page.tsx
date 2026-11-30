@@ -88,8 +88,8 @@ export default async function PageSecurity({ params }: { params: Promise<{ org: 
       ) : (
         <Panel aria-labelledby="out-h" className="mt-6 p-5 sm:p-7" data-testid="outside-plan">
           <h2 id="out-h" className={h2}>Outside your plan</h2>
-          <p className="mt-1 max-w-2xl text-sm text-pine-600">The Free plan checks UX, design and accessibility, including the mobile checks that measure them. These are part of Creator and Agency, and were not run on this scan. Paid plans are on the waitlist while billing is being set up.</p>
-          <ul className="mt-3 space-y-1 text-[15px] text-pine-700">{['Performance measurement', 'Launch check: leaked keys, public files, open tables', 'Journeys and preview-vs-published comparisons', 'AI-assisted review'].map((x) => <li key={x} data-testid="outside-item">{x}</li>)}</ul>
+          <p className="mt-1 max-w-2xl text-sm text-pine-600">The Free plan reviews the page across every category. These are part of Creator and Agency, and were not run on this scan. Paid plans are on the waitlist while billing is being set up.</p>
+          <ul className="mt-3 space-y-1 text-[15px] text-pine-700">{['Launch check: leaked keys, public files, open tables', 'Journeys and preview-vs-published comparisons', 'AI-assisted review'].map((x) => <li key={x} data-testid="outside-item">{x}</li>)}</ul>
         </Panel>
       )}
     </main>

@@ -42,7 +42,7 @@ check('a Creator cannot reach an Agency project (404, not 403)', cross.status ==
 // ---- what each plan is shown by the report API ----
 const rev = {}; for (const [name, u] of plans) rev[name] = (await call(u, 'GET', `/api/scans/${ids[name]}/review`)).body;
 const freeOut = rev.Free?.pageSummary?.outsidePlan ?? null;
-check('Free report: four categories are named as outside the plan and are not scored', freeOut?.length === 4 && rev.Free.pageSummary.categories.filter((c) => freeOut.includes(c.label)).every((c) => c.status === 'not_applicable'), JSON.stringify(freeOut));
+check('Free report: all nine categories are in scope (none is outside the plan), as on the paid plans', freeOut?.length === 0 && rev.Free.pageSummary.categories.length === 9 && rev.Free.pageSummary.categories.every((c) => c.status !== 'not_applicable') && rev.Free.pageSummary.score === rev.Creator?.pageSummary?.score, JSON.stringify(freeOut));
 check('Creator and Agency reports: nothing is outside the plan', rev.Creator?.pageSummary?.outsidePlan?.length === 0 && rev.Agency?.pageSummary?.outsidePlan?.length === 0);
 check('the Free report still has its first finding with a complete fix, and the paid reports have the same one', !!rev.Free.pageSummary.firstFix?.title && rev.Free.pageSummary.firstFix.title === rev.Creator.pageSummary.firstFix?.title);
 
@@ -59,7 +59,7 @@ check('Free sidebar: no Journeys link', (await free.page.locator('nav a', { hasT
 await free.page.getByTestId('view-fix').click(); await free.page.waitForURL(/\/scans\//, { timeout: 30000 });
 check('View fix opens the report with the one complete fix', await free.page.getByText(/Buttons that have no name|no name/i).first().isVisible().catch(() => false));
 await free.page.goto(o(SLUG.free, PJ.free, '/page-security')); await free.page.getByTestId('outside-plan').waitFor({ timeout: 30000 });
-check('Free findings page: an "Outside your plan" list (performance, Launch check, journeys, AI) and no security section', (await free.page.getByTestId('outside-item').count()) === 4 && (await free.page.getByTestId('security-section').count()) === 0);
+check('Free findings page: an "Outside your plan" list (Launch check, journeys, AI) and no security section', (await free.page.getByTestId('outside-item').count()) === 3 && (await free.page.getByTestId('security-section').count()) === 0);
 await free.page.goto(o(SLUG.free, PJ.free, '/launch-check')); await free.page.getByTestId('outside-plan').waitFor({ timeout: 30000 });
 check('Free: the Launch check address explains the plan instead of running (deep link kept)', /Creator and Agency/.test(await free.page.getByTestId('outside-plan').innerText()));
 await free.page.goto(o(SLUG.free, PJ.free, '/flows'));
@@ -76,7 +76,7 @@ for (const [name, u, pid, slug] of plans.slice(1)) {
 // ---- pricing copy and the waitlist ----
 const pg = await anon.newPage(); await pg.goto(base + '/'); const cards = pg.locator('[data-testid^=plan-rows-]'); await cards.first().waitFor({ timeout: 30000 });
 const fc = pg.getByTestId('plan-rows-free');
-check('pricing: the Free card says UX, design and accessibility, and "Not included" for AI and for the Launch check with journeys', /UX, design and accessibility/.test(await fc.innerText()) && (await fc.getByText('Not included', { exact: true }).count()) === 2);
+check('pricing: the Free card says every built-in category, and "Not included" for AI and for the Launch check with journeys', /every built-in category/.test(await fc.innerText()) && (await fc.getByText('Not included', { exact: true }).count()) === 2);
 check('pricing: Creator and Agency are on the waitlist (not purchasable)', (await pg.getByText('Waitlist', { exact: true }).count()) >= 2 && (await pg.getByRole('link', { name: /waitlist/i }).count()) >= 2);
 await pg.goto(base + '/upgrade?plan=site'); check('the upgrade page takes an email, not a payment', /Online checkout is not open yet, and nothing is charged/.test(await pg.locator('main').innerText()) && (await pg.locator('input[type=email]').count()) >= 1);
 await b.close();

@@ -3,11 +3,13 @@
 // Needs an app server with ALLOW_PRIVATE_HOSTS=127.0.0.1:4200 and the fixture site. Run: node test/events-server.mjs <baseUrl>
 import fs from 'node:fs';
 import { chromium } from 'playwright';
+import { ownThisReport, signUp, toScanPage } from './support/free-account.mjs';
 const base = process.argv[2] || 'http://127.0.0.1:3390'; const origin = new URL(base).origin;
 const results = []; const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const browser = await chromium.launch({ channel: 'chrome' }); const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } }); await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 const p = await ctx.newPage(); const seen = []; const hosts = new Set(); p.on('request', (r) => { hosts.add(new URL(r.url()).origin); if (/\/api\/scans\/[^/]+\/events/.test(r.url())) seen.push(r); });
-// an anonymous scan (no account), as a visitor on the home page would start
+// a Free account's scan: an anonymous report withholds the fix, so the visitor signs up first
+await signUp(p, base);
 const created = await ctx.request.post(`${base}/api/scans`, { headers: { origin, 'content-type': 'application/json' }, data: { url: 'http://127.0.0.1:4200/ai-builder-bad.html', standard: 'wcag22aa' } }); const id = (await created.json()).id;
 check('(setup) an anonymous scan started', created.status() < 300 && /^[0-9a-f-]{36}$/.test(id));
 let st = null; for (let i = 0; i < 150; i++) { st = await (await ctx.request.get(`${base}/api/scans/${id}`)).json(); if (st.status === 'completed' || st.status === 'failed') break; await new Promise((r) => setTimeout(r, 1500)); }

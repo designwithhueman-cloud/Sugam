@@ -13,11 +13,11 @@ import { settleRun } from '../../packages/flow-engine/insights.ts';
 import { discoverOnWorker, runOnWorker, WorkerError } from './worker.ts';
 import { createDiscoveryRow, saveDiscovery, failDiscovery, takeDiscoverySlot, savedJourneys, definitionFor } from './discovery.ts';
 import { takeRunSlot } from './service.ts';
-import { hasFeature } from '../plans.ts';
+import { hasFeature, journeyCap } from '../plans.ts';
 import { planForProject } from '../entitlements.ts';
 import { checkUrl, BlockedUrlError } from '../net/guard.ts';
 import { logError, redactDeep } from '../security/redact.ts';
-import { explain, pickJourney, SKIP_TEXT } from './auto-explain.ts';
+import { explain, planJourneys, SKIP_TEXT } from './auto-explain.ts';
 
 const INSTANCE = crypto.randomUUID();
 const busyWait = () => Number(process.env.AUTO_BUSY_WAIT_MS) || 10_000; const BUSY_TRIES = Number(process.env.AUTO_BUSY_TRIES) || 6;
@@ -70,33 +70,72 @@ async function whenFree<T>(rowId: string, call: () => Promise<T>): Promise<T> {
   }
 }
 
+type Child = typeof schema.scanJourneyRuns.$inferSelect;
+const childrenOf = async (checkId: string) => { const db = await getDb(); return db.select().from(schema.scanJourneyRuns).where(eq(schema.scanJourneyRuns.checkId, checkId)).orderBy(asc(schema.scanJourneyRuns.position)); };
+
+/** One check = one discovery, then one replay per distinct eligible journey (the plan's cap), each stored once. A restart, a retry or a refresh resumes the journeys that are not
+ *  finished and never discovers again or replays a finished journey: the rows are unique per (check, journey). */
 async function processRow(row: Row): Promise<void> {
   const db = await getDb(); const t = schema.scanJourneyChecks;
   const finish = (patch: Partial<Row>) => db.update(t).set({ ...patch, finishedAt: new Date(), claimedBy: null, claimedAt: null }).where(eq(t.id, row.id));
   const skip = (reason: string, message?: string, extra: Partial<Row> = {}) => finish({ status: 'skipped', reason, message: message ?? SKIP_TEXT[reason] ?? SKIP_TEXT.error, ...extra });
-  let discoveryId: string | null = null;
+  let discoveryId: string | null = row.discoveryId;
   try {
     const [scan] = await db.select().from(schema.scans).where(eq(schema.scans.id, row.scanId)); if (!scan || !row.projectId) return void (await skip('error'));
     try { await checkUrl(scan.url); } catch (e) { if (e instanceof BlockedUrlError) return void (await skip('blocked_url')); throw e; }
-    const userId = scan.createdBy;
-    if (userId && !takeDiscoverySlot(userId)) return void (await skip('rate_limited'));
-    discoveryId = await createDiscoveryRow(row.projectId, userId, scan.url); await db.update(t).set({ discoveryId }).where(eq(t.id, row.id));
-    const found = DiscoveryResult.parse(redactDeep(await whenFree(row.id, () => discoverOnWorker(scan.url)))); await saveDiscovery(discoveryId, row.projectId, found);
-    await db.update(t).set({ candidates: found.journeys.slice(0, 12).map((j) => ({ id: j.id, title: j.title, purpose: j.purpose, external: !!j.external })), skippedLinks: { skipped: found.skipped, limits: found.limits } }).where(eq(t.id, row.id));
-    const journey = pickJourney(found.journeys);
-    if (!journey) return void (await skip('no_journey', `${SKIP_TEXT.no_journey}${found.journeys.length ? ` ${found.journeys.length} other link${found.journeys.length === 1 ? ' was' : 's were'} found.` : ' No journey was found.'}`));
-    const approved = (await savedJourneys(row.projectId))[journey.key];   // an owner-approved flow for this journey is never touched: it is only pointed at
-    await db.update(t).set({ status: 'running', journey: journey as unknown as Record<string, unknown>, savedFlowId: approved?.flowId ?? null }).where(eq(t.id, row.id));
-    if (userId && !takeRunSlot(userId)) return void (await skip('rate_limited'));
-    const flow = parseFlow({ ...definitionFor({ startUrl: found.startUrl }, journey as Journey, journey.title), id: 'auto' }); if (!flow.ok) return void (await skip('error', flow.error));
-    const run = redactDeep(await settleRun(() => whenFree(row.id, () => runOnWorker(flow.flow))));   // a failed run is repeated once, as an ordinary run is
-    const ex = explain(journey as Journey, run);
-    await finish({ status: 'done', result: run as unknown as Record<string, unknown>, verdict: ex.verdict, verified: ex.verified, untested: ex.untested });
+    const userId = scan.createdBy; const plan = await planForProject(row.projectId);
+    if (!hasFeature(plan, 'saved_flows')) return void (await skip('error'));   // the one entitlement policy, checked again where the worker is reached
+    let kids = await childrenOf(row.id); let startUrl = row.startUrl;
+    if (!kids.length) {   // first run of this check: look at the site once
+      if (userId && !takeDiscoverySlot(userId)) return void (await skip('rate_limited'));
+      discoveryId = await createDiscoveryRow(row.projectId, userId, scan.url); await db.update(t).set({ discoveryId }).where(eq(t.id, row.id));
+      const found = DiscoveryResult.parse(redactDeep(await whenFree(row.id, () => discoverOnWorker(scan.url)))); await saveDiscovery(discoveryId, row.projectId, found);
+      const jp = planJourneys(found.journeys, journeyCap(plan)); startUrl = found.startUrl;
+      await db.update(t).set({ startUrl, candidates: found.journeys.slice(0, 12).map((j) => ({ id: j.id, title: j.title, purpose: j.purpose, external: !!j.external })), skippedLinks: { skipped: found.skipped, limits: found.limits },
+        coverage: { found: jp.found, eligible: jp.eligible, checked: jp.run.length, cap: jp.cap, partial: jp.partial, skippedPaths: jp.skipped } }).where(eq(t.id, row.id));
+      if (!jp.run.length) return void (await skip('no_journey', `${SKIP_TEXT.no_journey}${found.journeys.length ? ` ${found.journeys.length} other link${found.journeys.length === 1 ? ' was' : 's were'} found.` : ' No journey was found.'}`));
+      await db.insert(schema.scanJourneyRuns).values(jp.run.map((j, i) => ({ checkId: row.id, journeyKey: j.key, position: i, journey: j as unknown as Record<string, unknown> }))).onConflictDoNothing();
+      kids = await childrenOf(row.id);
+    }
+    await db.update(schema.scanJourneyRuns).set({ status: 'queued' }).where(and(eq(schema.scanJourneyRuns.checkId, row.id), eq(schema.scanJourneyRuns.status, 'running')));   // cut off by a restart: replay it (read-only)
+    const lead = kids[0]; await db.update(t).set({ status: 'running', journey: lead.journey }).where(eq(t.id, row.id));
+    const approvedBy = await savedJourneys(row.projectId); let stop: { reason: string; message?: string } | null = null;
+    for (const k of kids) {
+      if (k.status === 'done' || k.status === 'skipped') continue;
+      const skipKid = (reason: string, message?: string) => db.update(schema.scanJourneyRuns).set({ status: 'skipped', reason, message: message ?? SKIP_TEXT[reason] ?? SKIP_TEXT.error, finishedAt: new Date() }).where(eq(schema.scanJourneyRuns.id, k.id));
+      if (stop) { await skipKid(stop.reason, stop.message); continue; }
+      const j = k.journey as unknown as Journey;
+      try {
+        if (userId && !takeRunSlot(userId)) { await skipKid('rate_limited'); stop = { reason: 'rate_limited' }; continue; }
+        await db.update(schema.scanJourneyRuns).set({ status: 'running' }).where(eq(schema.scanJourneyRuns.id, k.id));
+        // An owner-approved flow for this journey is replayed as approved (its pinned version and its success conditions) and never edited; otherwise the discovered path is replayed.
+        const approved = approvedBy[j.key]; let flow = parseFlow({ ...definitionFor({ startUrl: startUrl ?? scan.url }, j, j.title), id: 'auto' }); let version: number | null = null; let shown: Journey = j;
+        if (approved) { const [f] = await db.select({ d: schema.flows.definition, v: schema.flows.version }).from(schema.flows).where(eq(schema.flows.id, approved.flowId)); const pf = f ? parseFlow({ ...(f.d as object), id: 'auto' }) : null; if (pf?.ok) { flow = pf; version = f!.v; shown = { ...j, steps: pf.flow.steps as Journey['steps'] }; } }
+        if (!flow.ok) { await skipKid('error', flow.error); continue; }
+        const run = redactDeep(await settleRun(() => whenFree(row.id, () => runOnWorker(flow.flow))));   // a failed run is repeated once, as an ordinary run is
+        const ex = explain(shown, run);
+        await db.update(schema.scanJourneyRuns).set({ status: 'done', result: run as unknown as Record<string, unknown>, verdict: ex.verdict, verified: ex.verified, untested: ex.untested, savedFlowId: approved?.flowId ?? null, flowVersion: version, finishedAt: new Date() }).where(eq(schema.scanJourneyRuns.id, k.id));
+      } catch (e) {
+        if (e instanceof WorkerError) { const reason = e.code === 'busy' ? 'worker_busy' : 'worker_unavailable'; const message = e.code === 'busy' ? undefined : `${SKIP_TEXT.worker_unavailable} (${e.message})`; await skipKid(reason, message); stop = { reason, message }; }   // a worker that stayed busy or is gone: the rest are not tried
+        else { logError(`journey replay failed ${row.scanId} ${j.key}`, e); await skipKid('error'); }
+      }
+    }
+    await conclude(row.id);
   } catch (e) {
-    if (discoveryId) await failDiscovery(discoveryId, 'The automatic check did not finish.');
+    if (discoveryId && !(await childrenOf(row.id)).length) await failDiscovery(discoveryId, 'The automatic check did not finish.');
     if (e instanceof WorkerError) await skip(e.code === 'busy' ? 'worker_busy' : 'worker_unavailable', e.code === 'busy' ? undefined : `${SKIP_TEXT.worker_unavailable} (${e.message})`);
     else { logError(`automatic journey check failed ${row.scanId}`, e); await skip('error'); }
   }
+}
+
+/** The check is finished: the lead journey (the first one that ran) fills the check's own columns, and coverage says whether anything was left out. */
+async function conclude(checkId: string): Promise<void> {
+  const db = await getDb(); const t = schema.scanJourneyChecks; const kids = await childrenOf(checkId); const [row] = await db.select().from(t).where(eq(t.id, checkId));
+  const done = kids.filter((k) => k.status === 'done'); const lead = done[0]; const cov = (row?.coverage ?? {}) as Record<string, unknown>;
+  const notRun = kids.filter((k) => k.status === 'skipped');
+  const coverage = { ...cov, checked: done.length, partial: !!cov.partial || notRun.length > 0, notRun: notRun.map((k) => ({ title: (k.journey as { title?: string }).title ?? 'a journey', reason: k.reason, text: k.message })) };
+  if (!lead) { const first = notRun[0]; return void (await db.update(t).set({ status: 'skipped', reason: first?.reason ?? 'error', message: first?.message ?? SKIP_TEXT.error, coverage, finishedAt: new Date(), claimedBy: null, claimedAt: null }).where(eq(t.id, checkId))); }
+  await db.update(t).set({ status: 'done', coverage, journey: lead.journey, result: lead.result, verdict: lead.verdict, verified: lead.verified, untested: lead.untested, savedFlowId: lead.savedFlowId, finishedAt: new Date(), claimedBy: null, claimedAt: null }).where(eq(t.id, checkId));
 }
 
 /** After a restart: unfinished rows from the last 30 minutes are queued again (the replay is read-only, so repeating it is safe); older ones end as interrupted. */
@@ -112,16 +151,31 @@ export async function requeueStaleAuto(): Promise<void> {
   await db.update(t).set({ status: 'queued', claimedBy: null, claimedAt: null }).where(and(inArray(t.status, ['discovering', 'running']), lt(t.claimedAt, new Date(Date.now() - STALE_MS()))));
 }
 
-/** The stored check as the page and the API show it. Internal columns (claims, raw discovery) stay out. */
+/** One journey of a check as the page and the API show it. The saved flow and its watch are read live, so approving or watching later shows without a rerun. */
+async function journeyView(k: Child, projectId: string | null, approved: Record<string, { flowId: string; name: string }>) {
+  const db = await getDb(); const j = k.journey as unknown as Journey; const ex = k.result ? explain(j, k.result as never) : null; const run = k.result as unknown as { steps?: unknown[] } | null;
+  const a = approved[j.key] ?? null; let watch: { status: string; nextCheckAt: Date | null; lastOutcome: string | null } | null = null;
+  if (a) { const [w] = await db.select().from(schema.journeyWatches).where(eq(schema.journeyWatches.flowId, a.flowId)); if (w) watch = { status: w.status, nextCheckAt: w.status === 'active' ? w.nextCheckAt : null, lastOutcome: w.lastOutcome }; }
+  void projectId;
+  return { id: j.id, key: j.key, position: k.position, status: k.status, reason: k.reason, message: k.message, verdict: k.verdict, verified: k.verified ?? [], untested: k.untested ?? [],
+    journey: { id: j.id, title: j.title, purpose: j.purpose, observed: j.observed, external: j.external ? { label: j.external.label, destination: j.external.destination, foundIn: j.external.foundIn, occurrences: j.external.occurrences } : null },
+    expected: ex?.expected ?? [], observed: ex?.observed ?? null, failedStep: ex?.failedStep ?? null, steps: run?.steps ?? [], savedFlow: a ? { id: a.flowId, name: a.name } : null, approvedVersion: k.flowVersion, watch, finishedAt: k.finishedAt };
+}
+
+/** The stored check as the page and the API show it. Internal columns (claims, raw discovery) stay out. `journeys` has every journey of the scan; the single-journey
+ *  fields (`journey`, `verdict`, …) are the lead journey, kept for older readers. */
 export async function checkView(row: Row) {
   const db = await getDb(); const j = row.journey as unknown as Journey | null; const run = row.result as unknown as { steps?: unknown[] } | null;
   const ex = j && row.result ? explain(j, row.result as never) : null;
   let saved: { id: string; name: string } | null = null; if (row.savedFlowId) { const [f] = await db.select({ id: schema.flows.id, name: schema.flows.name }).from(schema.flows).where(eq(schema.flows.id, row.savedFlowId)); saved = f ?? null; }
   let watch: { status: string; nextCheckAt: Date | null; lastOutcome: string | null } | null = null; if (row.savedFlowId) { const [w] = await db.select().from(schema.journeyWatches).where(eq(schema.journeyWatches.flowId, row.savedFlowId)); if (w) watch = { status: w.status, nextCheckAt: w.status === 'active' ? w.nextCheckAt : null, lastOutcome: w.lastOutcome }; }
+  const kids = await childrenOf(row.id); const approved = row.projectId ? await savedJourneys(row.projectId) : {}; const journeys = []; for (const k of kids) journeys.push(await journeyView(k, row.projectId, approved));
   return { id: row.id, scanId: row.scanId, status: row.status, reason: row.reason, message: row.message, busyRetries: row.busyRetries, verdict: row.verdict, verified: row.verified ?? [], untested: row.untested ?? [],
     journey: j ? { id: j.id, title: j.title, purpose: j.purpose, observed: j.observed, external: j.external ? { label: j.external.label, destination: j.external.destination, foundIn: j.external.foundIn, occurrences: j.external.occurrences } : null } : null,
-    candidates: row.candidates ?? [], skippedLinks: row.skippedLinks ?? null, expected: ex?.expected ?? [], observed: ex?.observed ?? null, failedStep: ex?.failedStep ?? null, steps: run?.steps ?? [], savedFlow: saved, watch, finishedAt: row.finishedAt };
+    candidates: row.candidates ?? [], skippedLinks: row.skippedLinks ?? null, coverage: (row.coverage ?? null) as Coverage | null, journeys,
+    expected: ex?.expected ?? [], observed: ex?.observed ?? null, failedStep: ex?.failedStep ?? null, steps: run?.steps ?? [], savedFlow: saved, watch, finishedAt: row.finishedAt };
 }
+export type Coverage = { found: number; eligible: number; checked: number; cap: number; partial: boolean; skippedPaths: { title: string; reason: string; text: string }[]; notRun?: { title: string; reason: string | null; text: string | null }[] };
 export async function latestCheck(projectId: string) {
   const db = await getDb(); const [r] = await db.select().from(schema.scanJourneyChecks).where(eq(schema.scanJourneyChecks.projectId, projectId)).orderBy(desc(schema.scanJourneyChecks.createdAt)).limit(1); return r ?? null;
 }

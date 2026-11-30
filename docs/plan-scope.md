@@ -4,41 +4,30 @@ One entitlement policy decides everything: `lib/plans.ts` (`PLAN_FEATURES`, `sca
 
 | Capability | Anonymous | Free | Creator | Agency |
 |---|---|---|---|---|
-| UX, design, accessibility, and the mobile checks that measure them | runs | runs | runs | runs |
-| Product clarity, conversion, trust | outside plan | outside plan | runs | runs |
-| Lab performance (Lighthouse) and the performance checks | outside plan | outside plan | runs | runs |
+| One page reviewed across every built-in category (lab performance included) | runs | runs | runs | runs |
 | AI review and AI fix wording | never | never | yes, when AI is on | yes |
 | Launch check (leaked keys, public files, open tables) | no | refused (403) | yes | yes |
-| Journeys, discovery, preview-vs-published comparisons, deployment trigger | no | refused (403) | yes | yes |
-| Report | score, category counts, one complete fix | same | every finding, evidence, exports | plus client links, team |
+| Journeys: automatic discovery and replay on every scan, saving, Watch, comparisons, deployment trigger | none started | none started (403 on the routes) | yes | yes |
+| Report | score, category results, counts, the top finding with its evidence; the fix is withheld on the server | same, plus one builder-specific fix once the scan belongs to an account | every finding, evidence, exports | plus client links, team |
 | Rescan | yes | yes | yes | yes |
 | Paid plans | waitlist while billing is unavailable | | | |
 
-## Where excluded work is skipped, and when
+"One finding" limits what a Free report **reveals**, never what is **measured**. Free reviews the page in full; AI and journey jobs are what it never runs.
 
-| Execution path | Check ids | Skipped for Free by | Before it runs? |
-|---|---|---|---|
-| Lab performance, `scanner/perf.ts` (Lighthouse) | PERF-001 to 009 | `scanUrl(..., { perf: false })`; the scan records "Outside the Free plan" | yes: the browser is never started for it |
-| Rule engine, `RuleEngine.review(ctx, { excluded })` | every rule in a category outside the plan, rollups included | the category's evaluator is not called; every rule is recorded `skipped / outside_plan` | yes |
-| AI review and fix wording, `lib/jobs.ts` | AI-answered rules, fix wording | `scope.ai` is false: no model client is created | yes |
-| Avara analysis, `analysis/avara/build.ts` | PERF findings read lab numbers; MOB, UX, A11Y read page captures | performance findings need the Lighthouse result, so they cannot exist without it | yes (by dependency) |
-| Launch pack, `scanner/launch.ts` (16 probes) | DIFF-001 to 009, A11Y-015, DESIGN-012, UX-017, MOB-013 (in scope); PERF-001, PC-009, CONV-001 (outside) | the 16 probes run in the page as one unit, shared with the main-action measurement that backs Free's one complete fix; rows for outside entries are dropped before anything is stored | **no**: dropped at storage; zero weight, never scored |
-| Launch check, `lib/security/service.ts` | SEC-011 to SEC-014 | `exposure_checks`; the service and all three routes refuse with 403 `plan_required` | yes |
-| Journeys, discovery, comparisons, deployment trigger | n/a | `saved_flows`; every route refuses with 403 `plan_required` | yes |
-| Accessibility rules and keyboard trace (axe and the sugam checks) | A11Y-* | not excluded: in scope on every plan | n/a |
+## What Free never runs, and where that is enforced
 
-## The score, and why it is not the same across plans
+| Execution path | Skipped for Free and anonymous by | Before it runs? |
+|---|---|---|
+| AI review and fix wording, `lib/jobs.ts` | `scope.ai` is false: no model client is created, so a Free scan makes zero AI calls | yes |
+| Launch check, `lib/security/service.ts` (SEC-011 to SEC-014) | `exposure_checks`; the service and all three routes refuse with 403 `plan_required` | yes |
+| Journeys: automatic discovery and replay (`lib/flows/auto.ts`), saving, Watch, comparisons, deployment trigger | `saved_flows`; the automatic job is never scheduled for a Free or anonymous scan (no worker call), and every route refuses with 403 `plan_required` | yes |
+| Fix content on an unclaimed scan | `redactReport` withholds every fix while the scan has no owner; claiming it (signing up) opens exactly one | on the server, at read time |
 
-The page score is the simple average of the scored categories (`lib/avara/scoring.ts`, policy avara-score-2.0). A category's own score depends only on its own checks, so **a category scores the same on every plan for the same page** (tested). What changed is which categories are averaged:
+Everything else (all nine categories and lab performance) runs on every plan. Scans made under the earlier Free scope keep their saved `outside_plan` records.
 
-- **Free and anonymous:** five categories (Accessibility, UX & Workflow, Mobile, Design & Brand, Differentiation & Design Maturity). The four outside the plan are marked "Outside your plan", not scored, and not counted: the page shows "5 categories", not "5 of 9".
-- **Creator and Agency:** all nine.
+## The score
 
-So **a Free page score and a paid page score for the same page can differ, and are not comparable**. The report says which categories the score covers. A score is only compared with an earlier score that left out the same categories: the project overview shows "Not compared: the earlier scan covered different checks" instead of a difference.
-
-**Earlier scans are not rewritten.** Scores are read from each scan's own saved rule records. A scan made before this policy has no "outside plan" records, so it keeps the default profile and the score it always had, including its performance, trust and conversion categories. Only scans made after this policy carry the Free scope.
-
-**Judgement call.** "Product clarity", "conversion" and "trust" were not named as paid in the request. They measure messaging and conversion rather than UX, design or accessibility, so they are outside Free. Moving a category is a one-line change in `FREE_CATEGORIES` (`lib/plans.ts`).
+The page score is the simple average of the scored categories (`lib/avara/scoring.ts`, policy avara-score-2.0). A category scores only from its own measured checks, so **a page scores the same on every plan**. A rule that needs AI is not run on Free; it is shown as not measured and never counted. Earlier scans keep the scores and "outside your plan" records they were saved with: scores are read from each scan's own saved rule records.
 
 ## Every rule, generated
 
@@ -48,13 +37,13 @@ So **a Free page score and a paid page score for the same page can differ, and a
 | Category | Free plan | Rules | Rules that run on Free |
 |---|---|---|---|
 | Accessibility | in the Free plan | 22 | 19 |
-| Conversion Readiness | outside the Free plan | 16 | 0 |
+| Conversion Readiness | in the Free plan | 16 | 5 |
 | Design & Brand Quality | in the Free plan | 15 | 4 |
 | Differentiation & Design Maturity | in the Free plan | 12 | 9 |
 | Mobile Responsiveness | in the Free plan | 16 | 10 |
-| Performance | outside the Free plan | 11 | 0 |
-| Product Clarity | outside the Free plan | 17 | 0 |
-| Trust & Credibility | outside the Free plan | 15 | 0 |
+| Performance | in the Free plan | 11 | 9 |
+| Product Clarity | in the Free plan | 17 | 13 |
+| Trust & Credibility | in the Free plan | 15 | 2 |
 | UX & Workflow Quality | in the Free plan | 21 | 4 |
 
 | Rule | Category | Answered by | Can score | Free | Creator / Agency |
@@ -81,22 +70,22 @@ So **a Free page score and a paid page score for the same page can differ, and a
 | A11Y-020 | Accessibility | detector | yes | runs | yes |
 | A11Y-021 | Accessibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
 | A11Y-022 | Accessibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
-| CONV-001 | Conversion Readiness | detector | no | outside plan | yes |
-| CONV-002 | Conversion Readiness | detector | yes | outside plan | yes |
-| CONV-003 | Conversion Readiness | detector | no | outside plan | yes |
-| CONV-004 | Conversion Readiness | detector | no | outside plan | yes |
-| CONV-005 | Conversion Readiness | AI | no | outside plan | Creator, Agency (with AI on) |
-| CONV-006 | Conversion Readiness | AI | no | outside plan | Creator, Agency (with AI on) |
-| CONV-007 | Conversion Readiness | AI | no | outside plan | Creator, Agency (with AI on) |
-| CONV-008 | Conversion Readiness | AI | no | outside plan | Creator, Agency (with AI on) |
-| CONV-009 | Conversion Readiness | AI | no | outside plan | Creator, Agency (with AI on) |
-| CONV-010 | Conversion Readiness | AI | no | outside plan | Creator, Agency (with AI on) |
-| CONV-011 | Conversion Readiness | summary | no | outside plan | yes |
-| CONV-012 | Conversion Readiness | detector | no | outside plan | yes |
-| CONV-013 | Conversion Readiness | a person | no | outside plan | a person |
-| CONV-014 | Conversion Readiness | AI | no | outside plan | Creator, Agency (with AI on) |
-| CONV-015 | Conversion Readiness | a person | no | outside plan | a person |
-| CONV-016 | Conversion Readiness | AI | no | outside plan | Creator, Agency (with AI on) |
+| CONV-001 | Conversion Readiness | detector | no | runs | yes |
+| CONV-002 | Conversion Readiness | detector | yes | runs | yes |
+| CONV-003 | Conversion Readiness | detector | no | runs | yes |
+| CONV-004 | Conversion Readiness | detector | no | runs | yes |
+| CONV-005 | Conversion Readiness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| CONV-006 | Conversion Readiness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| CONV-007 | Conversion Readiness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| CONV-008 | Conversion Readiness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| CONV-009 | Conversion Readiness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| CONV-010 | Conversion Readiness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| CONV-011 | Conversion Readiness | summary | no | summary | yes |
+| CONV-012 | Conversion Readiness | detector | no | runs | yes |
+| CONV-013 | Conversion Readiness | a person | no | no (needs a person) | a person |
+| CONV-014 | Conversion Readiness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| CONV-015 | Conversion Readiness | a person | no | no (needs a person) | a person |
+| CONV-016 | Conversion Readiness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
 | DESIGN-001 | Design & Brand Quality | AI | yes | no (AI is paid) | Creator, Agency (with AI on) |
 | DESIGN-002 | Design & Brand Quality | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
 | DESIGN-003 | Design & Brand Quality | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
@@ -140,49 +129,49 @@ So **a Free page score and a paid page score for the same page can differ, and a
 | MOB-014 | Mobile Responsiveness | summary | no | summary | yes |
 | MOB-015 | Mobile Responsiveness | summary | no | summary | yes |
 | MOB-016 | Mobile Responsiveness | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
-| PERF-001 | Performance | detector | yes | outside plan | yes |
-| PERF-002 | Performance | detector | no | outside plan | yes |
-| PERF-003 | Performance | detector | yes | outside plan | yes |
-| PERF-004 | Performance | detector | yes | outside plan | yes |
-| PERF-005 | Performance | detector | yes | outside plan | yes |
-| PERF-006 | Performance | detector | yes | outside plan | yes |
-| PERF-007 | Performance | detector | no | outside plan | yes |
-| PERF-008 | Performance | detector | yes | outside plan | yes |
-| PERF-009 | Performance | detector | yes | outside plan | yes |
-| PERF-010 | Performance | summary | no | outside plan | yes |
-| PERF-011 | Performance | AI | no | outside plan | Creator, Agency (with AI on) |
-| PC-001 | Product Clarity | detector | yes | outside plan | yes |
-| PC-002 | Product Clarity | detector | no | outside plan | yes |
-| PC-003 | Product Clarity | detector | no | outside plan | yes |
-| PC-004 | Product Clarity | detector | no | outside plan | yes |
-| PC-005 | Product Clarity | detector | yes | outside plan | yes |
-| PC-006 | Product Clarity | detector | yes | outside plan | yes |
-| PC-007 | Product Clarity | detector | no | outside plan | yes |
-| PC-008 | Product Clarity | detector | no | outside plan | yes |
-| PC-009 | Product Clarity | detector | no | outside plan | yes |
-| PC-010 | Product Clarity | detector | yes | outside plan | yes |
-| PC-011 | Product Clarity | detector | yes | outside plan | yes |
-| PC-012 | Product Clarity | detector | no | outside plan | yes |
-| PC-013 | Product Clarity | detector | yes | outside plan | yes |
-| PC-014 | Product Clarity | AI | no | outside plan | Creator, Agency (with AI on) |
-| PC-015 | Product Clarity | a person | no | outside plan | a person |
-| PC-016 | Product Clarity | AI | no | outside plan | Creator, Agency (with AI on) |
-| PC-017 | Product Clarity | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-001 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-002 | Trust & Credibility | AI | yes | outside plan | Creator, Agency (with AI on) |
-| TRUST-003 | Trust & Credibility | AI | yes | outside plan | Creator, Agency (with AI on) |
-| TRUST-004 | Trust & Credibility | summary | no | outside plan | yes |
-| TRUST-005 | Trust & Credibility | detector | no | outside plan | yes |
-| TRUST-006 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-007 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-008 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-009 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-010 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-011 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-012 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-013 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
-| TRUST-014 | Trust & Credibility | detector | no | outside plan | yes |
-| TRUST-015 | Trust & Credibility | AI | no | outside plan | Creator, Agency (with AI on) |
+| PERF-001 | Performance | detector | yes | runs | yes |
+| PERF-002 | Performance | detector | no | runs | yes |
+| PERF-003 | Performance | detector | yes | runs | yes |
+| PERF-004 | Performance | detector | yes | runs | yes |
+| PERF-005 | Performance | detector | yes | runs | yes |
+| PERF-006 | Performance | detector | yes | runs | yes |
+| PERF-007 | Performance | detector | no | runs | yes |
+| PERF-008 | Performance | detector | yes | runs | yes |
+| PERF-009 | Performance | detector | yes | runs | yes |
+| PERF-010 | Performance | summary | no | summary | yes |
+| PERF-011 | Performance | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| PC-001 | Product Clarity | detector | yes | runs | yes |
+| PC-002 | Product Clarity | detector | no | runs | yes |
+| PC-003 | Product Clarity | detector | no | runs | yes |
+| PC-004 | Product Clarity | detector | no | runs | yes |
+| PC-005 | Product Clarity | detector | yes | runs | yes |
+| PC-006 | Product Clarity | detector | yes | runs | yes |
+| PC-007 | Product Clarity | detector | no | runs | yes |
+| PC-008 | Product Clarity | detector | no | runs | yes |
+| PC-009 | Product Clarity | detector | no | runs | yes |
+| PC-010 | Product Clarity | detector | yes | runs | yes |
+| PC-011 | Product Clarity | detector | yes | runs | yes |
+| PC-012 | Product Clarity | detector | no | runs | yes |
+| PC-013 | Product Clarity | detector | yes | runs | yes |
+| PC-014 | Product Clarity | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| PC-015 | Product Clarity | a person | no | no (needs a person) | a person |
+| PC-016 | Product Clarity | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| PC-017 | Product Clarity | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-001 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-002 | Trust & Credibility | AI | yes | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-003 | Trust & Credibility | AI | yes | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-004 | Trust & Credibility | summary | no | summary | yes |
+| TRUST-005 | Trust & Credibility | detector | no | runs | yes |
+| TRUST-006 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-007 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-008 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-009 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-010 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-011 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-012 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-013 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
+| TRUST-014 | Trust & Credibility | detector | no | runs | yes |
+| TRUST-015 | Trust & Credibility | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
 | UX-001 | UX & Workflow Quality | AI | no | no (AI is paid) | Creator, Agency (with AI on) |
 | UX-002 | UX & Workflow Quality | detector | yes | runs | yes |
 | UX-003 | UX & Workflow Quality | AI | no | no (AI is paid) | Creator, Agency (with AI on) |

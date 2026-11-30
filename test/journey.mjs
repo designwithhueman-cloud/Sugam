@@ -3,6 +3,7 @@
 // Disposable page: fixture/site/avara/journey-live.html (created and removed here). Needs the app and `node fixture/server.mjs`.
 // Run: node test/journey.mjs [baseUrl]
 import { chromium } from 'playwright';
+import { ownThisReport, signUp, toScanPage } from './support/free-account.mjs';
 import fs from 'node:fs';
 const base = process.argv[2] || 'http://localhost:3100'; const dir = new URL('../fixture/site/avara/', import.meta.url).pathname; const live = dir + 'journey-live.html';
 const results = []; const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
@@ -11,7 +12,7 @@ const ready = () => p.waitForFunction(() => document.querySelector('[data-testid
 try {
   fs.copyFileSync(dir + 'book-call-bad.html', live);
   await p.goto(base + '/'); check('signed out on the landing page', !/Sign out|Workspace settings/.test(await p.locator('body').innerText()));
-  await p.fill('#hero-url', 'http://127.0.0.1:4200/avara/journey-live.html'); await p.locator('#hero-url').press('Enter'); await p.waitForURL('**/scans/**', { timeout: 60000 }); await ready();
+  await p.fill('#hero-url', 'http://127.0.0.1:4200/avara/journey-live.html'); await p.locator('#hero-url').press('Enter'); await p.waitForURL('**/scans/**', { timeout: 60000 }); await ready(); await ownThisReport(p, base); await ready();   // the anonymous report withholds the fix: sign up, and the same report opens it
   const orig = p.url(); const prim = p.getByTestId('primary'); const first = await prim.innerText();
   check('the first priority is the booking button covered on a phone', /Book a call/i.test(first) && /(cover|banner|hidden|320px)/i.test(first), first.slice(0, 140).replace(/\s+/g, ' '));
   const body = await p.locator('body').innerText();

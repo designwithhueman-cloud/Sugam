@@ -17,7 +17,7 @@ export default async function LaunchCheck({ params }: { params: Promise<{ org: s
   if (!hasFeature(await planForProject(projectId), 'exposure_checks')) return (
     <main id="main" className={projectMain}>
       <ProjectHead org={org} project={pa.project} current="Launch check" title="Launch check" sub="Leaked keys, public private files and open customer data." />
-      <p data-testid="outside-plan" className="max-w-2xl rounded-xl border border-stone-line bg-white p-5 text-pine-700">The Launch check is part of the Creator and Agency plans. It is outside the Free plan, which checks UX, design and accessibility. Paid plans are on the waitlist while billing is being set up.</p>
+      <p data-testid="outside-plan" className="max-w-2xl rounded-xl border border-stone-line bg-white p-5 text-pine-700">The Launch check is part of the Creator and Agency plans. It is outside the Free plan, which reviews one page across the built-in categories and runs no AI or journey jobs. Paid plans are on the waitlist while billing is being set up.</p>
     </main>);
   const origin = originOf(pa.project.liveUrl); const token = origin ? ownershipToken(projectId, origin) : null;
   const runs = await latestRuns(projectId, 2);

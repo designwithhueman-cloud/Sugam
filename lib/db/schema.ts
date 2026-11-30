@@ -583,9 +583,25 @@ export const scanJourneyChecks = pgTable('scan_journey_checks', {
   verified: jsonb('verified').$type<string[]>(), untested: jsonb('untested').$type<string[]>(),
   busyRetries: integer('busy_retries').notNull().default(0),
   savedFlowId: uuid('saved_flow_id'),                        // set when an approved flow for this journey exists, or when the owner chooses "Watch this journey"
+  coverage: jsonb('coverage').$type<Record<string, unknown>>(),   // what was found, checked and left out, and why (lib/flows/auto-explain.ts `plan`)
+  startUrl: text('start_url'),
   claimedBy: text('claimed_by'), claimedAt: ts('claimed_at'),
   createdAt: ts('created_at').notNull().defaultNow(), startedAt: ts('started_at'), finishedAt: ts('finished_at'),
 }, (t) => [uniqueIndex('scan_journey_checks_scan').on(t.scanId), index('scan_journey_checks_project').on(t.projectId, t.createdAt)]);
+
+/** One replay of one journey of an automatic check. Unique per (check, journey key): a refresh, retry or restart can never run the same journey twice for one scan. */
+export const scanJourneyRuns = pgTable('scan_journey_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  checkId: uuid('check_id').notNull().references(() => scanJourneyChecks.id, { onDelete: 'cascade' }),
+  journeyKey: text('journey_key').notNull(), position: integer('position').notNull(),
+  journey: jsonb('journey').notNull().$type<Record<string, unknown>>(),
+  status: text('status').notNull().default('queued'),        // queued | running | done | skipped
+  reason: text('reason'), message: text('message'),
+  result: jsonb('result').$type<Record<string, unknown>>(), verdict: text('verdict'),
+  verified: jsonb('verified').$type<string[]>(), untested: jsonb('untested').$type<string[]>(),
+  savedFlowId: uuid('saved_flow_id'), flowVersion: integer('flow_version'),   // the approved flow (and version) replayed instead of the discovered path, when the owner approved one
+  createdAt: ts('created_at').notNull().defaultNow(), finishedAt: ts('finished_at'),
+}, (t) => [uniqueIndex('scan_journey_runs_once').on(t.checkId, t.journeyKey)]);
 
 // ---------- release monitoring (M2): watches, outcomes, incidents, alerts ----------
 /** A watched journey: its approved flow is checked on the live site on a schedule. One per flow. Runs are pinned to the version approved when each run starts. */

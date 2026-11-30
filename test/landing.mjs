@@ -4,6 +4,7 @@
 // pricing copy, and the primary journey (submit a real URL) on desktop, with the keyboard only,
 // and at 320px wide.
 import { chromium } from 'playwright';
+import { ownThisReport } from './support/free-account.mjs';
 const base = process.argv[2] || 'http://localhost:3100';
 const home = `${base}/`;
 const FIXTURE = 'http://127.0.0.1:4200/';
@@ -160,7 +161,7 @@ async function submitUrl(page, label, viaKeyboard) {
   check('pricing plans and prices', ['Free instant check', '$0', 'Creator / Startup', '$19', 'Agency Pro', '$149', 'up to 15 sites'].every((t) => pr.includes(t)) && !pr.includes('Most popular'));
   check('pricing is compact: three cards of equal height, one button each, no duplicated plan copy, and the section fits in about one desktop screen', await page.evaluate(() => { const cards = [...document.querySelectorAll('#pricing ul.grid > li')]; const hs = cards.map((c) => Math.round(c.getBoundingClientRect().height)); const t = document.getElementById('pricing').innerText; return cards.length === 3 && Math.max(...hs) - Math.min(...hs) <= 2 && cards.every((c) => c.querySelectorAll('a').length === 1) && (t.match(/whole-site scanning/gi) || []).length <= 1 && !/Paid plan|Why Creator is monthly/.test(t) && document.getElementById('pricing').getBoundingClientRect().height < 1000; }));
   check('closed checkout uses waitlist wording per plan', /Join Creator waitlist/.test(pr) && /Join Agency waitlist/.test(pr) && !/Choose Creator/.test(pr));
-  check('every pricing card compares Checks that run, AI-assisted checks, Launch check and journeys, and Fixes and evidence; Free says AI is not included', /AI-assisted checks\s*Not included/i.test(pr) && /AI-assisted checks\s*Included\s*·?\s*Reviews messaging clarity, UX, design, trust and conversion/i.test(pr) && /AI-assisted checks\s*Included for every client project\s*·?\s*Same AI-assisted checks as Creator/i.test(pr) && (pr.match(/Checks that run/gi) || []).length >= 3 && /Launch check and journeys\s*Not included/i.test(pr) && /Fixes and evidence\s*Issue counts and one complete fix, with rescan/i.test(pr) && /Fixes and evidence\s*All fixes and evidence, plus shareable client reports/i.test(pr));
+  check('every pricing card compares Checks that run, AI-assisted checks, Launch check and journeys, and Fixes and evidence; Free says AI is not included', /AI-assisted checks\s*Not included/i.test(pr) && /AI-assisted checks\s*Included\s*·?\s*Reviews messaging clarity, UX, design, trust and conversion/i.test(pr) && /AI-assisted checks\s*Included for every client project\s*·?\s*Same AI-assisted checks as Creator/i.test(pr) && (pr.match(/Checks that run/gi) || []).length >= 3 && /Launch check and journeys\s*Not included/i.test(pr) && /Fixes and evidence\s*Counts and the top finding with its evidence; a free account unlocks one fix for your builder/i.test(pr) && /Fixes and evidence\s*All fixes and evidence, plus shareable client reports/i.test(pr));
   const body = await page.locator('body').innerText();
   check('no contradictory claims', !/Free account unlocks the full report/i.test(body) && !/no features held back/i.test(body) && !/Every feature on every plan/i.test(body) && !/targeted/i.test(body));
   check('the free card is tagged Available now and both paid cards are tagged Waitlist, so nobody mistakes a waitlist plan for a live one', await page.evaluate(() => [...document.querySelectorAll('#pricing ul.grid > li')].map((c) => c.querySelector('span').innerText.trim()).join('|') === 'Available now|Waitlist|Waitlist'));
@@ -247,7 +248,9 @@ async function submitUrl(page, label, viaKeyboard) {
   const t = await text(page, 'main');
   check('result page uses the Sunbeam frame, leads with one finding, and shows the same page score as a paid report (or why not), never a branded score', (await page.locator('.sunbeam header').count()) >= 1 && /page review/i.test(t) && !/Sugam score|Avara score/i.test(t) && /Page score: (\d+\s*\/100|not scored)/.test(t));
   check('the first finding is in plain language', /Buttons that have no name|Images without a text description|Accessibility attributes set to invalid values|Text that is hard to read/.test(await page.getByTestId('headline').innerText()));
-  await page.getByTestId('see-fix').click(); await page.waitForTimeout(200); const t2 = await text(page, 'main');
+  await page.getByTestId('see-fix').click(); await page.waitForTimeout(200);
+  check('an anonymous visitor sees the finding but not its fix: See fix offers a free account to unlock it', (await page.getByTestId('signup-unlock').count()) === 1 && !(await text(page, 'main')).includes('Copy prompt'));
+  await ownThisReport(page, base); await page.waitForFunction(() => document.querySelector('[data-testid=primary]'), null, { timeout: 90000 }); await page.getByTestId('see-fix').click(); await page.waitForTimeout(200); const t2 = await text(page, 'main');
   check('one finding is fully unlocked on demand: a prompt with a Copy button and how to check it, with the elements under Technical details', t2.includes('Technical details') && t2.includes('Paste this into') && t2.includes('Copy prompt') && t2.includes('How to check it') && (await page.getByTestId('technical').first().evaluate((d) => d.textContent.includes('Who is affected'))));
   await page.getByRole('button', { name: /Copy prompt/ }).click(); check('unlocked prompt copies', (await page.evaluate(() => navigator.clipboard.readText())).length > 40);
   check('the rest stays behind an account and paid plans', t.includes('Create a free account'));

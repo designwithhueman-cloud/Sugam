@@ -10,6 +10,30 @@ export function pickJourney(journeys: Journey[]): Journey | null {
   return eligible.find((j) => j.purpose !== 'other') ?? eligible[0] ?? null;
 }
 
+export type Skipped = { title: string; reason: 'not_read_only' | 'low_value' | 'over_limit'; text: string };
+export type JourneyPlan = { found: number; eligible: number; run: Journey[]; skipped: Skipped[]; cap: number; partial: boolean };
+export const SKIP_PATH_TEXT: Record<Skipped['reason'], string> = {
+  not_read_only: 'It needs typing or submitting something, and an automatic check only clicks.',
+  low_value: 'It leads to a legal, policy or editorial page, not a task a visitor came to do.',
+  over_limit: 'It is beyond the number of journeys your plan checks per scan.',
+};
+const RANK: Record<string, number> = { booking: 0, signup: 1, pricing: 2, contact: 3, login: 4, other: 5 };
+/** Every distinct eligible journey, primary visitor tasks first, up to the plan's cap; everything left out is named with the reason. Discovery already merges the same
+ *  destination linked from the header, the page and the footer into one journey; a second pass here merges any with the same key, so no journey is replayed twice.
+ *  `partial` is true whenever eligible journeys were left unchecked because of the cap. */
+export function planJourneys(journeys: Journey[], cap: number): JourneyPlan {
+  const seen = new Set<string>(); const distinct = journeys.filter((j) => (seen.has(j.key) ? false : (seen.add(j.key), true)));
+  const skipped: Skipped[] = []; const eligible: Journey[] = [];
+  for (const j of distinct) {
+    if (!(j.steps.length > 0 && j.steps.every((s) => s.action === 'click' || s.action === 'wait_for'))) skipped.push({ title: j.title, reason: 'not_read_only', text: SKIP_PATH_TEXT.not_read_only });
+    else if (isLowValue(j)) skipped.push({ title: j.title, reason: 'low_value', text: SKIP_PATH_TEXT.low_value });
+    else eligible.push(j);
+  }
+  eligible.sort((a, b) => (RANK[a.purpose] ?? 5) - (RANK[b.purpose] ?? 5));   // stable: discovery's own order breaks ties
+  const run = eligible.slice(0, cap); for (const j of eligible.slice(cap)) skipped.push({ title: j.title, reason: 'over_limit', text: SKIP_PATH_TEXT.over_limit });
+  return { found: distinct.length, eligible: eligible.length, run, skipped, cap, partial: eligible.length > run.length };
+}
+
 export type Verdict = 'works' | 'broken' | 'could_not_verify' | 'unreliable';
 export type Explained = { verdict: Verdict; verified: string[]; untested: string[]; expected: string[]; observed: string | null; failedStep: string | null };
 

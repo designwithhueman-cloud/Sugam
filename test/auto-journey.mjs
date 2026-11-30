@@ -1,5 +1,5 @@
-// The automatic first journey check, end to end: submit ONE URL through each entry point and exactly one journey is found and replayed on its own, the verdict is
-// on the Overview without visiting Journeys, and the page report is unaffected. Covers a busy worker (retried), no eligible journey, an external booking link (checked,
+// The automatic journey check, end to end: submit ONE URL through each entry point and every distinct eligible journey is found and replayed once on its own (the
+// fixture has three: booking, pricing, about), each verdict is on the Overview without visiting Journeys, and the page report is unaffected. Covers a busy worker (retried), no eligible journey, an external booking link (checked,
 // never opened), a missing worker, an approved flow (preserved), "Watch this journey", repeated triggers, and the plans that are excluded (Free runs nothing).
 // Spawns its own worker, app and fixture sites on a copy of the seeded database. Needs Chrome, `node fixture/server.mjs` and a build. Run: node test/auto-journey.mjs  (about 5 minutes)
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
@@ -68,33 +68,33 @@ await A.page.getByTestId('auto-journey').waitFor({ timeout: 60000 });
 check('the Overview shows the first journey check at once (progress) with no Find, Save or Run click', await A.page.getByTestId('auto-journey').isVisible() && /Find|Checking|Works|Broken/.test(await A.page.getByTestId('auto-journey').innerText()) && (await A.page.getByRole('button', { name: /^(Find journeys|Save|Run)/ }).count()) === 0);
 await A.page.locator('[data-testid=auto-journey][data-status=done]').waitFor({ timeout: 240000 });
 const c1 = await checkOf(A, scan1); const w1 = await stats();
-check('exactly one automatic run: one discovery and one replay on the worker', w1.discoveries - w0.discoveries === 1 && w1.runs - w0.runs === 1, `discoveries +${w1.discoveries - w0.discoveries}, runs +${w1.runs - w0.runs}`);
-check('the verdict is on the Overview without visiting Journeys: it works, for the booking journey, with expected and observed', (await A.page.getByTestId('aj-verdict').innerText()) === 'Works' && /book|Book/.test(await A.page.getByTestId('aj-goal').innerText()) && await A.page.getByTestId('aj-expected-observed').isVisible(), await A.page.getByTestId('aj-goal').innerText());
-check('it says what was verified and what is not tested', (await A.page.getByTestId('aj-verified').innerText()).length > 20 && /Booking completion untested/.test(await A.page.getByTestId('aj-untested').innerText()));
+check('one automatic check: one discovery and one replay for each of the three journeys found', w1.discoveries - w0.discoveries === 1 && w1.runs - w0.runs === 3 && c1.journeys.length === 3 && c1.journeys.every((x) => x.status === 'done'), `discoveries +${w1.discoveries - w0.discoveries}, runs +${w1.runs - w0.runs}`);
+check('the verdict is on the Overview without visiting Journeys: it works, for the booking journey, with expected and observed', (await A.page.getByTestId('aj-verdict').first().innerText()) === 'Works' && /book|Book/.test(await A.page.getByTestId('aj-goal').first().innerText()) && await A.page.getByTestId('aj-expected-observed').first().isVisible(), await A.page.getByTestId('aj-goal').first().innerText());
+check('it says what was verified and what is not tested', (await A.page.getByTestId('aj-verified').first().innerText()).length > 20 && /Booking completion untested/.test(await A.page.getByTestId('aj-untested').first().innerText()));
 check('the highest-priority journey was chosen: a booking task, read-only (clicks and waits only)', c1.journey.purpose === 'booking' && c1.candidates[0].id === c1.journey.id && c1.steps.every((s) => ['passed'].includes(s.status)));
 check('the page report finishes on its own (the scan completed)', (await scanDone(A, scan1)) === 'completed');
 // repeated triggers
 await Promise.all([A.page.reload(), api(A, 'GET', `/api/scans/${scan1}/journey-check`), api(A, 'GET', `/api/scans/${scan1}/journey-check`)]);
 const proj1Id = proj1.split('/').pop(); await A.page.goto(proj1 + '/flows'); await A.page.getByTestId('auto-journey').waitFor({ timeout: 30000 }); await A.page.goto(proj1); await A.page.getByTestId('auto-journey').waitFor({ timeout: 30000 });
 const w2 = await stats();
-check('refreshing, polling and opening the Journeys tab start nothing: still one discovery and one replay', w2.discoveries === w1.discoveries && w2.runs === w1.runs, `+${w2.discoveries - w1.discoveries}/+${w2.runs - w1.runs}`);
-await A.page.goto(proj1 + '/flows'); const det = A.page.getByTestId('aj-detail');
-check('Journeys has the details of the same check (steps and candidates), without a second run', await det.isVisible() && /Candidates/.test(await det.innerText()) && (await stats()).runs === w1.runs);
+check('refreshing, polling and opening the Journeys tab start nothing: still one discovery and the same three replays', w2.discoveries === w1.discoveries && w2.runs === w1.runs, `+${w2.discoveries - w1.discoveries}/+${w2.runs - w1.runs}`);
+await A.page.goto(proj1 + '/flows'); const det = A.page.getByTestId('aj-detail').first();
+check('Journeys has the details of the same check (steps of each journey), without a second run', await det.isVisible() && (await det.locator('li').count()) > 0 && (await A.page.getByTestId('aj-detail').count()) === 3 && (await stats()).runs === w1.runs);
 
 // ================= Watch this journey, then an approved flow is preserved =================
-await A.page.goto(proj1); await A.page.getByTestId('aj-watch').click(); await A.page.getByTestId('aj-watching').waitFor({ timeout: 30000 });
+await A.page.goto(proj1); await A.page.getByTestId('aj-journey').first().getByTestId('aj-watch').click(); await A.page.getByTestId('aj-watching').first().waitFor({ timeout: 30000 });
 const flows1 = (await api(A, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows; const flowId = flows1[0]?.id;
-check('"Watch this journey" saves it once as an approved flow (version 1) and offers to connect a deployment', flows1.length === 1 && flows1[0].version === 1 && /Connect a deployment/.test(await A.page.getByTestId('aj-watching').innerText()));
+check('"Watch this journey" saves it once as an approved flow (version 1) and offers to connect a deployment', flows1.length === 1 && flows1[0].version === 1 && /Open in Journeys/.test(await A.page.getByTestId('aj-watching').first().innerText()));
 const again2 = await api(A, 'POST', `/api/scans/${scan1}/journey-check/watch`);
 check('watching again changes nothing: the same flow comes back', again2.status === 200 && again2.body.flowId === flowId && again2.body.already === true && (await api(A, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows.length === 1);
 
 // ================= entry point 2: the project scanner page (the dashboard) =================
 await A.page.goto(proj1 + '/scanner'); await A.page.getByRole('button', { name: /Start scan/ }).click(); await A.page.waitForURL(/\/scans\//, { timeout: 60000 }); const scan2 = idFromUrl(A.page.url());
 const c2 = await finished(A, scan2); const w3 = await stats();
-check('dashboard scanner: one URL scan → exactly one more automatic run', !!c2 && c2.status === 'done' && w3.discoveries - w2.discoveries === 1 && w3.runs - w2.runs === 1, `+${w3.discoveries - w2.discoveries}/+${w3.runs - w2.runs}`);
-check('the approved flow is preserved: still version 1, still one flow, and the check points at it instead of creating another', c2.savedFlow?.id === flowId && (await api(A, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows.length === 1 && (await api(A, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows[0].version === 1);
+check('dashboard scanner: one URL scan → one more discovery and three more replays', !!c2 && c2.status === 'done' && w3.discoveries - w2.discoveries === 1 && w3.runs - w2.runs === 3, `+${w3.discoveries - w2.discoveries}/+${w3.runs - w2.runs}`);
+check('the approved flow is preserved: still version 1, still one flow, and the check points at it instead of creating another', c2.savedFlow?.id === flowId && c2.journeys[0].approvedVersion === 1 && c2.journeys.filter((x) => x.approvedVersion != null).length === 1 && (await api(A, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows.length === 1 && (await api(A, 'GET', `/api/projects/${proj1Id}/flows`)).body.flows[0].version === 1);
 const sc3 = await api(A, 'POST', '/api/scans', { url: `http://127.0.0.1:${OK}/`, org: slugA }); const c3 = await finished(A, sc3.body.id); const w4 = await stats();
-check('the dashboard form posts to the same endpoint (with the workspace): one more scan, one more run, one check row per scan', sc3.status === 202 && !!c3 && w4.runs - w3.runs === 1 && c3.scanId !== c2.scanId);
+check('the dashboard form posts to the same endpoint (with the workspace): one more scan, three more replays, one check row per scan', sc3.status === 202 && !!c3 && w4.runs - w3.runs === 3 && c3.scanId !== c2.scanId);
 
 // ================= an external booking link =================
 const sx = await api(A, 'POST', '/api/scans', { url: `http://127.0.0.1:${EXT}/` }); const cx = await finished(A, sx.body.id);
@@ -102,8 +102,8 @@ const hitsBefore = schedHits.length;
 check('external booking link: found on the page and ranked first, with "Booking link verified" and "Booking completion untested"', cx?.status === 'done' && cx.verdict === 'works' && cx.journey.external?.label === 'Book a call' && cx.verified[0] === 'Booking link verified.' && cx.untested[0] === 'Booking completion untested.', JSON.stringify({ v: cx?.verdict, j: cx?.journey?.title, ver: cx?.verified, un: cx?.untested }));
 check('…header, page and footer links to one destination are one journey, shown before the legal page, and the scheduler was never opened', cx.journey.external.foundIn.join() === 'header,footer' && cx.candidates[0].external === true && hitsBefore === 0 && schedHits.length === 0, `scheduler requests: ${schedHits.length}`);
 await A.page.goto(BASE + sx.body.next);   // the response names the project: the same address the dashboard form lands on
-await A.page.getByTestId('aj-verified').waitFor({ timeout: 60000 });
-check('the Overview shows it: verified link and destination, completion untested', /Booking link verified/.test(await A.page.getByTestId('aj-verified').innerText()) && /Booking completion untested/.test(await A.page.getByTestId('aj-untested').innerText()));
+await A.page.getByTestId('aj-verified').first().waitFor({ timeout: 60000 });
+check('the Overview shows it: verified link and destination, completion untested', /Booking link verified/.test(await A.page.getByTestId('aj-verified').first().innerText()) && /Booking completion untested/.test(await A.page.getByTestId('aj-untested').first().innerText()));
 
 // ================= no eligible journey =================
 const sn = await api(A, 'POST', '/api/scans', { url: `http://127.0.0.1:${NONE}/` }); const cn = await finished(A, sn.body.id); const wn = await stats();
@@ -117,7 +117,7 @@ const wb = await stats();
 const hold = fetch(`http://127.0.0.1:${WORKER}/run`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ id: 'hold', name: 'hold', startUrl: `http://127.0.0.1:${SLOW}/`, steps: [{ id: 'a', action: 'click', selector: 'a[href="/book"]', expect: [] }, { id: 'b', action: 'click', selector: 'a[href="/book/calendar"]', expect: [] }] }) }).catch(() => null);
 await sleep(1200); const sb = await api(A, 'POST', '/api/scans', { url: `http://127.0.0.1:${OK}/` }); const cb = await finished(A, sb.body.id); await hold;
 check('worker busy: the check waits and retries (counted), then runs once the worker is free', cb?.status === 'done' && cb.busyRetries >= 1, `busy retries ${cb?.busyRetries}, status ${cb?.status}`);
-const wa = await stats(); check('…and it still made exactly one replay of its own (the held job was the only other run)', wa.runs - wb.runs === 2, `runs +${wa.runs - wb.runs}`);
+const wa = await stats(); check('…and it still replayed its three journeys once each (the held job was the only other run)', wa.runs - wb.runs === 4, `runs +${wa.runs - wb.runs}`);
 
 // ================= excluded plans: Free and anonymous run nothing =================
 const wf0 = await stats();

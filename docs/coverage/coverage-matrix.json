@@ -1498,8 +1498,7 @@
    "tests": [
     "detector-pack.mjs",
     "launch-integration.mjs",
-    "launch-pack.mjs",
-    "plan-scope.mjs"
+    "launch-pack.mjs"
    ],
    "fixture": "fixture-proven",
    "realSite": "not run: needs independent review (test/audit-real-sites.mjs)",
@@ -1811,7 +1810,6 @@
     "pc/buzzwords"
    ],
    "tests": [
-    "plan-scope.mjs",
     "value-detectors.mjs"
    ],
    "fixture": "fixture-proven",
@@ -1863,7 +1861,6 @@
     "avara-catalog.mjs",
     "fix-format.mjs",
     "launch-pack.mjs",
-    "plan-scope.mjs",
     "rule-engine.mjs",
     "scoring.mjs"
    ],
