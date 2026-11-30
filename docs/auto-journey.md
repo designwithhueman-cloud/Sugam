@@ -32,9 +32,9 @@ A busy worker (429) is waited for: up to 6 tries, `AUTO_BUSY_WAIT_MS` apart (def
 `POST /api/scans/[id]/journey-check/watch` saves the journey as an approved flow (version 1) with the same code as accepting a discovered journey. It is idempotent: a second click, or two people at once, returns the same flow. If an approved flow for the same journey already exists, the check points at it and never creates, edits or versions anything. The next step is to connect a deployment (shown after watching).
 
 ## Not built
-- No scheduled monitoring: "Watch" saves the journey; it does not run it on a timer.
+- Watching a journey (see `docs/release-monitoring.md`) runs its approved version on a schedule; the automatic check itself runs once per scan.
 - No UI to create the deployment token yet (the API exists).
-- Only one journey per scan is replayed. Discovery follows links, not buttons or dialogs.
+- Discovery follows links, not buttons or dialogs. A broken journey offers a fix and "Verify repair" (see `docs/repair-loop.md`).
 - Rescans do not run a check.
 
 Tests: `test/auto-journey.mjs` (entry points, one run per scan, busy worker, no eligible journey, external link, missing worker, approved flow, Watch, Free and anonymous), `test/journey-external.mjs`, `test/journeys.mjs`.

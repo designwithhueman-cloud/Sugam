@@ -1,9 +1,11 @@
+import * as React from 'react';
 import { notFound, redirect } from 'next/navigation';
 import { asc, eq } from 'drizzle-orm';
 import { getDb, schema } from '@/lib/db/index.ts';
 import { redactDeep } from '@/lib/security/redact.ts';
 import { loadReport } from '@/lib/report.ts';
-import { ScanScope } from '@/components/report/scan-scope.tsx';
+import { ScanScope, BuilderScope } from '@/components/report/scan-scope.tsx';
+import { builderChoices } from '@/lib/builders.ts';
 import { ReviewPage } from '@/components/report/ReviewPage.tsx';
 import { ReportView } from '@/components/report/ReportView.tsx';
 import { LaunchChecks } from '@/components/report/LaunchChecks.tsx';
@@ -52,14 +54,16 @@ export default async function ScanPage({ params, searchParams }: { params: Promi
   const report = await loadReport(id);
   if (!report) notFound();
   const access = !allowed ? 'anonymous' : report.locked ? 'free' : 'paid';
+  const builders = allowed && scan.projectId ? await builderChoices(scan.projectId) : null;   // the saved tool for this project and its findings; reports with no project keep it on the device
+  const Scope = ({ children }: { children: React.ReactNode }) => (builders && scan.projectId ? <BuilderScope projectId={scan.projectId} initial={builders}>{children}</BuilderScope> : <>{children}</>);
   return (
-    <ScanScope value={id}>
+    <ScanScope value={id}><Scope>
       <ReviewPage report={report} access={access} />
       {access === 'paid' && (
         <div className="px-5 pb-16 sm:px-10"><div className="mx-auto max-w-7xl"><ReportView report={report} initialIssueId={issue} /></div></div>
       )}
       {access === 'paid' && report.launch && <LaunchChecks launch={report.launch} />}
       {deletable && <DeleteScan id={id} anonymous={!scan.createdBy && !scan.projectId} />}
-    </ScanScope>
+    </Scope></ScanScope>
   );
 }

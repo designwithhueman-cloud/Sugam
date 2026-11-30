@@ -687,3 +687,27 @@ export const productEvents = pgTable('product_events', {
   findingRef: uuid('finding_ref').notNull(),                                                          // an issue, finding or recommendation id of that scan
   createdAt: ts('created_at').notNull().defaultNow(),
 }, (t) => [uniqueIndex('product_events_once').on(t.scanId, t.kind, t.findingRef)]);
+
+// ---------- M3: the repair loop (the builder a person fixes in, and the proof that a fix worked) ----------
+/** The tool a person builds with, chosen once for the project (`kind` 'project', subject '') and optionally for one finding or journey (`kind` 'finding', subject 'journey:<key>' or 'finding:<id>'). A finding's own choice wins over the project's. */
+export const builderChoices = pgTable('builder_choices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(), subject: text('subject').notNull().default(''), tool: text('tool').notNull(),
+  updatedBy: uuid('updated_by'), updatedAt: ts('updated_at').notNull().defaultNow(),
+}, (t) => [uniqueIndex('builder_choices_once').on(t.projectId, t.kind, t.subject)]);
+
+/** "Verify repair": the broken journey replayed again (the same approved version), plus one adjacent journey that worked in the same check. At most one runs at a time per journey result. */
+export const journeyRepairs = pgTable('journey_repairs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  journeyRunId: uuid('journey_run_id').notNull().references(() => scanJourneyRuns.id, { onDelete: 'cascade' }),
+  journeyKey: text('journey_key').notNull(), tool: text('tool').notNull(),
+  status: text('status').notNull().default('running'),          // running | done | error
+  outcome: text('outcome'), message: text('message'),            // fixed_clean | fixed_but_regressed | not_fixed | not_fixed_and_regressed | could_not_verify | unreliable
+  flowId: uuid('flow_id'), flowVersion: integer('flow_version'),
+  target: jsonb('target').$type<Record<string, unknown>>(), targetResult: text('target_result'),
+  adjacentKey: text('adjacent_key'), adjacentTitle: text('adjacent_title'), adjacentResult: text('adjacent_result'), adjacent: jsonb('adjacent').$type<Record<string, unknown>>(),
+  detail: jsonb('detail').$type<Record<string, unknown>>(),
+  createdBy: uuid('created_by'), createdAt: ts('created_at').notNull().defaultNow(), finishedAt: ts('finished_at'),
+}, (t) => [index('journey_repairs_run_idx').on(t.journeyRunId, t.createdAt), uniqueIndex('journey_repairs_one_running').on(t.journeyRunId).where(sql`status = 'running'`)]);

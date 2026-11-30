@@ -10,6 +10,7 @@ import { purgeExpiredScans } from './deletion.ts';
 import { logError } from './security/redact.ts';
 import { resumeDeployments, requeueStale, dispatchPending } from './flows/deployments.ts';
 import { resumeAutoJourneys, requeueStaleAuto, drainAuto } from './flows/auto.ts';
+import { interruptRepairs } from './flows/repair.ts';
 import { resumeWatches, dispatchDueWatches } from './flows/monitor.ts';
 import { resumeAlerts, dispatchAlerts } from './flows/alerts.ts';
 
@@ -35,6 +36,7 @@ export function startBackgroundWork() {
   void recoverScans().then((r) => { if (r.requeued || r.interrupted) console.log(`scans after restart: ${r.requeued} queued again, ${r.interrupted} marked interrupted`); }, (e) => logError('scan recovery failed', e));
   // A run that was in flight when the process stopped will never finish: mark it, or it blocks that journey's next run and comparison for ever. Then pick everything else up.
   const booted = new Date();
+  void interruptRepairs(booted).catch((e) => logError('repair cleanup failed', e));
   void interruptStaleRuns(booted).catch((e) => logError('stale run cleanup failed', e)).then(() => {
     void resumeAutoJourneys().then((n) => { if (n) console.log(`automatic journey checks after restart: ${n} queued again`); }, (e) => logError('journey check resume failed', e));
     void resumeDeployments().then((n) => { if (n) console.log(`deployment comparisons after restart: ${n} dispatched again`); }, (e) => logError('deployment resume failed', e));

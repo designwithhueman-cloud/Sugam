@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.ts';
-import { DiscoveryResult, parseFlow, type Journey } from '../../packages/contracts/index.ts';
+import { DiscoveryResult, parseFlow, type FlowRun, type Journey } from '../../packages/contracts/index.ts';
 import { settleRun } from '../../packages/flow-engine/insights.ts';
 import { discoverOnWorker, runOnWorker, WorkerError } from './worker.ts';
 import { createDiscoveryRow, saveDiscovery, failDiscovery, takeDiscoverySlot, savedJourneys, definitionFor } from './discovery.ts';
@@ -18,6 +18,9 @@ import { planForProject } from '../entitlements.ts';
 import { checkUrl, BlockedUrlError } from '../net/guard.ts';
 import { logError, redactDeep } from '../security/redact.ts';
 import { explain, planJourneys, SKIP_TEXT } from './auto-explain.ts';
+import { describeFailure, pickAdjacent } from './journey-fix.ts';
+import { latestRepair, repairView } from './repair.ts';
+import { builderChoices, resolveBuilder, type Builders } from '../builders.ts';
 
 const INSTANCE = crypto.randomUUID();
 const busyWait = () => Number(process.env.AUTO_BUSY_WAIT_MS) || 10_000; const BUSY_TRIES = Number(process.env.AUTO_BUSY_TRIES) || 6;
@@ -114,7 +117,7 @@ async function processRow(row: Row): Promise<void> {
         if (!flow.ok) { await skipKid('error', flow.error); continue; }
         const run = redactDeep(await settleRun(() => whenFree(row.id, () => runOnWorker(flow.flow))));   // a failed run is repeated once, as an ordinary run is
         const ex = explain(shown, run);
-        await db.update(schema.scanJourneyRuns).set({ status: 'done', result: run as unknown as Record<string, unknown>, verdict: ex.verdict, verified: ex.verified, untested: ex.untested, savedFlowId: approved?.flowId ?? null, flowVersion: version, finishedAt: new Date() }).where(eq(schema.scanJourneyRuns.id, k.id));
+        await db.update(schema.scanJourneyRuns).set({ status: 'done', result: run as unknown as Record<string, unknown>, verdict: ex.verdict, verified: ex.verified, untested: ex.untested, savedFlowId: approved?.flowId ?? null, flowVersion: version, journey: shown as unknown as Record<string, unknown>, finishedAt: new Date() }).where(eq(schema.scanJourneyRuns.id, k.id));
       } catch (e) {
         if (e instanceof WorkerError) { const reason = e.code === 'busy' ? 'worker_busy' : 'worker_unavailable'; const message = e.code === 'busy' ? undefined : `${SKIP_TEXT.worker_unavailable} (${e.message})`; await skipKid(reason, message); stop = { reason, message }; }   // a worker that stayed busy or is gone: the rest are not tried
         else { logError(`journey replay failed ${row.scanId} ${j.key}`, e); await skipKid('error'); }
@@ -152,12 +155,15 @@ export async function requeueStaleAuto(): Promise<void> {
 }
 
 /** One journey of a check as the page and the API show it. The saved flow and its watch are read live, so approving or watching later shows without a rerun. */
-async function journeyView(k: Child, projectId: string | null, approved: Record<string, { flowId: string; name: string }>) {
+async function journeyView(k: Child, projectId: string | null, approved: Record<string, { flowId: string; name: string }>, kids: Child[], builders: Builders, startUrl: string) {
   const db = await getDb(); const j = k.journey as unknown as Journey; const ex = k.result ? explain(j, k.result as never) : null; const run = k.result as unknown as { steps?: unknown[] } | null;
   const a = approved[j.key] ?? null; let watch: { status: string; nextCheckAt: Date | null; lastOutcome: string | null } | null = null;
   if (a) { const [w] = await db.select().from(schema.journeyWatches).where(eq(schema.journeyWatches.flowId, a.flowId)); if (w) watch = { status: w.status, nextCheckAt: w.status === 'active' ? w.nextCheckAt : null, lastOutcome: w.lastOutcome }; }
   void projectId;
-  return { id: j.id, key: j.key, position: k.position, status: k.status, reason: k.reason, message: k.message, verdict: k.verdict, verified: k.verified ?? [], untested: k.untested ?? [],
+  const broken = k.status === 'done' && k.verdict === 'broken'; const failure = broken ? describeFailure(j, k.result as unknown as FlowRun, startUrl) : null;
+  const adj = broken ? pickAdjacent(kids.map((x) => ({ key: x.journeyKey, position: x.position, status: x.status, verdict: x.verdict, title: (x.journey as unknown as Journey).title })), k.journeyKey) : null;
+  const repair = broken ? repairView(await latestRepair(k.id)) : null; const builder = resolveBuilder(builders, `journey:${k.journeyKey}`);
+  return { runId: k.id, failure, adjacent: adj ? { key: adj.key, title: adj.title } : null, repair, builder, id: j.id, key: j.key, position: k.position, status: k.status, reason: k.reason, message: k.message, verdict: k.verdict, verified: k.verified ?? [], untested: k.untested ?? [],
     journey: { id: j.id, title: j.title, purpose: j.purpose, observed: j.observed, external: j.external ? { label: j.external.label, destination: j.external.destination, foundIn: j.external.foundIn, occurrences: j.external.occurrences } : null },
     expected: ex?.expected ?? [], observed: ex?.observed ?? null, failedStep: ex?.failedStep ?? null, steps: run?.steps ?? [], savedFlow: a ? { id: a.flowId, name: a.name } : null, approvedVersion: k.flowVersion, watch, finishedAt: k.finishedAt };
 }
@@ -169,10 +175,10 @@ export async function checkView(row: Row) {
   const ex = j && row.result ? explain(j, row.result as never) : null;
   let saved: { id: string; name: string } | null = null; if (row.savedFlowId) { const [f] = await db.select({ id: schema.flows.id, name: schema.flows.name }).from(schema.flows).where(eq(schema.flows.id, row.savedFlowId)); saved = f ?? null; }
   let watch: { status: string; nextCheckAt: Date | null; lastOutcome: string | null } | null = null; if (row.savedFlowId) { const [w] = await db.select().from(schema.journeyWatches).where(eq(schema.journeyWatches.flowId, row.savedFlowId)); if (w) watch = { status: w.status, nextCheckAt: w.status === 'active' ? w.nextCheckAt : null, lastOutcome: w.lastOutcome }; }
-  const kids = await childrenOf(row.id); const approved = row.projectId ? await savedJourneys(row.projectId) : {}; const journeys = []; for (const k of kids) journeys.push(await journeyView(k, row.projectId, approved));
+  const kids = await childrenOf(row.id); const approved = row.projectId ? await savedJourneys(row.projectId) : {}; const builders = row.projectId ? await builderChoices(row.projectId) : { project: null, findings: {} }; const startUrl = row.startUrl ?? ''; const journeys = []; for (const k of kids) journeys.push(await journeyView(k, row.projectId, approved, kids, builders, startUrl));
   return { id: row.id, scanId: row.scanId, status: row.status, reason: row.reason, message: row.message, busyRetries: row.busyRetries, verdict: row.verdict, verified: row.verified ?? [], untested: row.untested ?? [],
     journey: j ? { id: j.id, title: j.title, purpose: j.purpose, observed: j.observed, external: j.external ? { label: j.external.label, destination: j.external.destination, foundIn: j.external.foundIn, occurrences: j.external.occurrences } : null } : null,
-    candidates: row.candidates ?? [], skippedLinks: row.skippedLinks ?? null, coverage: (row.coverage ?? null) as Coverage | null, journeys,
+    projectId: row.projectId, builders, candidates: row.candidates ?? [], skippedLinks: row.skippedLinks ?? null, coverage: (row.coverage ?? null) as Coverage | null, journeys,
     expected: ex?.expected ?? [], observed: ex?.observed ?? null, failedStep: ex?.failedStep ?? null, steps: run?.steps ?? [], savedFlow: saved, watch, finishedAt: row.finishedAt };
 }
 export type Coverage = { found: number; eligible: number; checked: number; cap: number; partial: boolean; skippedPaths: { title: string; reason: string; text: string }[]; notRun?: { title: string; reason: string | null; text: string | null }[] };

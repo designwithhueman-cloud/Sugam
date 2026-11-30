@@ -6,19 +6,20 @@ import * as React from 'react';
 import Link from 'next/link';
 import { StepList, type Step } from '@/components/dashboard/flow-steps.tsx';
 import { cn } from '@/lib/utils.ts';
+import { JourneyRepair, type RepairJourney } from '@/components/dashboard/JourneyRepair.tsx';
 
 type Watch = { status: string; nextCheckAt: string | Date | null; lastOutcome: string | null } | null;
 export type JourneyView = {
   id: string; key: string; position: number; status: string; reason: string | null; message: string | null; verdict: string | null; verified: string[]; untested: string[];
   journey: { id: string; title: string; purpose: string; observed: string[]; external: { label: string; destination: string; foundIn: string[]; occurrences: number } | null };
   expected: string[]; observed: string | null; failedStep: string | null; steps: unknown[]; savedFlow: { id: string; name: string } | null; approvedVersion: number | null; watch: Watch;
-};
+} & Partial<Pick<RepairJourney, 'runId' | 'failure' | 'adjacent' | 'repair' | 'builder'>>;
 export type CheckView = {
   id: string; scanId: string; status: string; reason: string | null; message: string | null; busyRetries: number; verdict: string | null; verified: string[]; untested: string[];
   journey: { id: string; title: string; purpose: string; observed: string[]; external: { label: string; destination: string; foundIn: string[]; occurrences: number } | null } | null;
   candidates: { id: string; title: string; purpose: string; external: boolean }[]; skippedLinks: { skipped: { reason: string; count: number }[]; limits: string[] } | null;
   coverage: { found: number; eligible: number; checked: number; cap: number; partial: boolean; skippedPaths: { title: string; reason: string; text: string }[]; notRun?: { title: string; reason: string | null; text: string | null }[] } | null;
-  journeys: JourneyView[];
+  journeys: JourneyView[]; projectId?: string | null; builders?: { project: string | null; findings: Record<string, string> };
   expected: string[]; observed: string | null; failedStep: string | null; steps: unknown[]; savedFlow: { id: string; name: string } | null; watch?: Watch;
 };
 const VERDICT: Record<string, { label: string; cls: string }> = {
@@ -30,6 +31,9 @@ const PLACE = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and
 
 export function AutoJourney({ scanId, base, initial, detail = false }: { scanId: string; base: string; initial: CheckView | null; detail?: boolean }) {
   const [c, setC] = React.useState<CheckView | null>(initial); const [busy, setBusy] = React.useState<string | null>(null); const [err, setErr] = React.useState('');
+  const repairing = !!c?.journeys?.some((x) => x.repair?.status === 'running');
+  const refresh = React.useCallback(async () => { const r = await fetch(`/api/scans/${scanId}/journey-check`).then((x) => x.json()).catch(() => null); if (r?.check) setC(r.check); }, [scanId]);
+  React.useEffect(() => { if (!repairing) return; const t = setInterval(() => { void refresh(); }, 2000); return () => clearInterval(t); }, [repairing, refresh]);
   React.useEffect(() => {
     if (!c || !WORKING.includes(c.status)) return; let live = true; let t: ReturnType<typeof setTimeout>;
     const poll = async () => { const r = await fetch(`/api/scans/${scanId}/journey-check`).then((x) => x.json()).catch(() => null); if (!live) return; if (r?.check) setC(r.check); if (!r?.check || WORKING.includes(r.check.status)) t = setTimeout(poll, 2500); };
@@ -83,6 +87,7 @@ export function AutoJourney({ scanId, base, initial, detail = false }: { scanId:
                     {x.savedFlow ? <p data-testid="aj-watching" className="text-[15px] font-semibold text-ink">Watching as “{x.savedFlow.name}”{x.watch?.status === 'paused' ? ' (paused)' : x.watch?.nextCheckAt ? `. Next check ${new Date(x.watch.nextCheckAt).toLocaleString()}` : ''}. <Link href={`${base}/flows`} className="underline underline-offset-4">Open in Journeys</Link></p>
                       : <button type="button" disabled={busy === x.id} onClick={() => watch(x.id)} data-testid="aj-watch" className="inline-flex min-h-11 items-center rounded-full bg-ink px-5 text-[15px] font-semibold text-white hover:bg-neutral-800 disabled:opacity-70">{busy === x.id ? 'Saving…' : 'Watch this journey'}</button>}
                   </div>
+                  {x.verdict === 'broken' && x.failure && x.runId && c.projectId && <JourneyRepair scanId={scanId} projectId={c.projectId} j={x as unknown as RepairJourney} projectTool={c.builders?.project ?? null} onChange={() => void refresh()} />}
                   {detail && (<div className="mt-4 space-y-3 border-t border-stone-line pt-3" data-testid="aj-detail">
                     <ol className="list-decimal pl-5 text-[15px] text-pine-700">{x.journey.observed.map((o, i) => <li key={i}>{o}</li>)}</ol>
                     {x.steps.length > 0 && <StepList steps={x.steps as Step[]} />}

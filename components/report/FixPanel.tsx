@@ -4,7 +4,8 @@
 // remembered on this device.
 import * as React from 'react';
 import { CopyButton } from '@/components/CopyButton.tsx';
-import { useScanScope } from './scan-scope.tsx';
+import { useScanScope, useBuilderScope } from './scan-scope.tsx';
+import { toolById } from '@/lib/fix-tools.ts';
 import type { AvaraFix } from '@/lib/report-types.ts';
 import { TOOLS, GROUP_LABEL, fixForTool, readFix, type ToolGroup } from '@/lib/fix-tools.ts';
 
@@ -16,9 +17,12 @@ const pre = `whitespace-pre-wrap rounded-xl bg-white p-3 font-mono text-sm leadi
 export function FixPanel({ fixes, id, findingId }: { fixes: AvaraFix[]; id: string; findingId?: string }) {
   const scanId = useScanScope();
   const usable = fixes.some((f) => f.kind === 'prompt');
-  const [tool, setTool] = React.useState('lovable');
-  React.useEffect(() => { try { const s = localStorage.getItem(KEY); const t = s ? LEGACY[s] ?? s : null; if (t && TOOLS.some((x) => x.id === t)) setTool(t); } catch { /* remembered choice is optional */ } }, []);
-  const pick = (t: string) => { setTool(t); try { localStorage.setItem(KEY, t); } catch { /* optional */ } };
+  // The tool: this finding's own saved choice, else the project's, else what this device remembered, else Lovable. Reports with no project keep it on the device only.
+  const bs = useBuilderScope(); const subject = `finding:${findingId ?? id}`; const saved = bs ? bs.builders.findings[subject] ?? bs.builders.project : null;
+  const [tool, setTool] = React.useState(saved ?? 'lovable');
+  React.useEffect(() => { if (saved) return; try { const s = localStorage.getItem(KEY); const t = s ? LEGACY[s] ?? s : null; if (t && TOOLS.some((x) => x.id === t)) setTool(t); } catch { /* remembered choice is optional */ } }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (t: string) => { setTool(t); try { localStorage.setItem(KEY, t); } catch { /* optional */ } if (bs) void bs.setFinding(subject, t); };
+  const source = !bs ? null : bs.builders.findings[subject] === tool ? 'finding' : bs.builders.project === tool ? 'project' : null;
   if (!usable) return null;
   const fx = fixForTool(tool, fixes)!; const rescan = readFix(fixes).rescan;
   const groups = (['ai', 'editor', 'route', 'code'] as ToolGroup[]).map((g) => ({ g, tools: TOOLS.filter((t) => t.group === g) }));
@@ -29,6 +33,8 @@ export function FixPanel({ fixes, id, findingId }: { fixes: AvaraFix[]; id: stri
         <select id={`b-${id}`} value={tool} onChange={(e) => pick(e.target.value)} className="min-h-11 rounded-xl border border-ink bg-white px-3 text-base text-ink">
           {groups.map(({ g, tools }) => <optgroup key={g} label={GROUP_LABEL[g]}>{tools.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}
         </select>
+        {bs && <span data-testid="fix-builder-source" data-source={source ?? ''} className="text-sm text-neutral-700">{source === 'finding' ? 'Chosen for this finding' : source === 'project' ? 'Your project’s tool' : 'Not saved yet'}</span>}
+        {bs && bs.builders.project !== tool && <button type="button" data-testid="fix-builder-project" onClick={() => void bs.setProject(tool)} className="min-h-11 rounded-full border-2 border-ink bg-white px-4 text-sm font-semibold text-ink hover:bg-black/5">Use {toolById(tool)?.name} for every fix in this project</button>}
       </div>
 
       {fx.route ? (
