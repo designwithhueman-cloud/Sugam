@@ -56,6 +56,16 @@ const ui = await pa.locator('[data-testid="scorecard"]').innerText();
 check('report page: the same page score, “N of 9 categories scored”, and the same issue total', new RegExp(`Page score: ${N}\\s*/100`).test(ui) && new RegExp(`${ps.contributing} of 9 categories scored`).test(ui) && (await pa.locator('[data-testid="total-issues"]').innerText()).trim() === String(ps.issues), ui.split('\n').slice(0, 4).join(' | '));
 const rows = await pa.locator('[data-testid="catsum-row"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-code')));
 check('report page: nine category rows in the API order, with the first fix linked from its category', JSON.stringify(rows) === JSON.stringify(ps.categories.map((c) => c.code)) && (await pa.locator(`[data-testid="catsum-row"][data-code="${ps.firstFix.category}"] [data-testid="catsum-first"]`).count()) === 1);
+// Each thing is said once, and the first fix with its button is on the first screen. Judged as a person first sees it: a fresh sign-in with nothing opened.
+const asOpened = await signIn('.data/test-account.txt'); const q = await asOpened.ctx.newPage(); await q.setViewportSize({ width: 1440, height: 900 });
+await q.goto(`${base}/scans/${idA}`); await q.waitForSelector('[data-testid="scorecard"]');
+const once = await q.evaluate(() => { const main = document.querySelector('main'), vis = main.innerText; const title = document.querySelector('[data-testid="headline"]')?.textContent ?? '';
+  return { scores: document.querySelectorAll('[data-testid="overall-score"]').length, pageScore: (vis.match(/Page score:/g) ?? []).length, title: title ? vis.split(title).length - 1 : -1, totals: (vis.match(/confirmed issues?\b/gi) ?? []).length }; });
+check('report page, nothing opened: the score, the first fix’s title and the issue count are each shown once', once.scores === 1 && once.pageScore === 1 && once.title === 1 && once.totals === 1, JSON.stringify(once));
+const fold = await q.getByTestId('see-fix').first().boundingBox();
+check('report page (1440x900): “See fix” for the first problem is on the first screen', !!fold && fold.y + fold.height <= 900, JSON.stringify(fold));
+await asOpened.ctx.close();
+await pa.getByTestId('tab-categories').click();
 await pa.locator('[data-testid="catsum-first"]').click(); await pa.waitForTimeout(400);
 check('…the link lands on the first fix', await pa.evaluate(() => { const r = document.getElementById('first-h')?.getBoundingClientRect(); return !!r && r.top >= -5 && r.top < innerHeight; }));
 const csv = await (await paid.ctx.request.get(`${base}/api/scans/${idA}/export?format=summary`)).text();
@@ -79,8 +89,10 @@ check('Free: only the first fix reaches the browser, complete (Element / Change 
 check('Free: zero AI calls; the review says AI-assisted checks are not part of the Free plan', Fj.ai?.used === false && /Not part of the Free plan/.test(Fj.ai?.reason ?? '') && !/Not part of the Free plan/.test(A.ai?.reason ?? ''), Fj.ai?.reason);
 check('Paid: every fix is open', !A.locked && A.recommendations.every((r) => !r.fixLocked && r.fixes?.length));
 check('Free: exports stay a paid feature (402)', (await free.ctx.request.get(`${base}/api/scans/${idF}/export?format=summary`)).status() === 402);
-const pf = await free.ctx.newPage(); await pf.goto(`${base}/scans/${idF}`); await pf.waitForSelector('[data-testid="category-summary"]');
+const pf = await free.ctx.newPage(); await pf.goto(`${base}/scans/${idF}`); await pf.waitForSelector('[data-testid="category-summary"]', { state: 'attached' });
 const fpText = await pf.locator('main').innerText();
+{ const want = Object.values(Fj.pageSummary.severity).filter((n) => n > 0); const got = (await pf.locator('[data-testid="severity-totals"] li b').allTextContents()).map(Number);
+  check('Free report page: the issue totals by severity are shown, matching the API', want.length > 0 && JSON.stringify([...got].sort()) === JSON.stringify([...want].sort()), `${JSON.stringify(got)} vs ${JSON.stringify(want)}`); }
 check('Free report page: its own score, nine rows, locked rows by severity, waitlist buttons, and none of the hidden finding titles', new RegExp(`Page score: ${Fj.pageSummary.score}\\s*/100`).test(await pf.locator('[data-testid="scorecard"]').innerText()) && (await pf.locator('[data-testid="catsum-row"]').count()) === 9 && (await pf.locator('[data-testid="locked-row"]').count()) === Fj.pageSummary.locked.length && /Join Creator waitlist/.test(fpText) && /Join Agency waitlist/.test(fpText) && A.recommendations.slice(1).every((r) => !fpText.includes(r.title)), `${await pf.locator('[data-testid="locked-row"]').count()} locked rows`);
 
 // ---- the same issue at two widths counts once ----
@@ -95,11 +107,11 @@ const inSc = (ps) => ps.categories.filter((c) => !ps.outsidePlan.includes(c.labe
 check('Free/Paid on a page with many fixes: every category in the Free plan scores and counts the same; no category is outside the Free plan', JSON.stringify(inSc(MF.pageSummary)) === JSON.stringify(MP.pageSummary.categories.filter((c) => !MF.pageSummary.outsidePlan.includes(c.label)).map((c) => [c.code, c.score, c.status, c.issues, c.fixes])) && MF.pageSummary.outsidePlan.length === 0 && MP.pageSummary.outsidePlan.length === 0 && MF.pageSummary.scorable === 9 && MP.pageSummary.scorable === 9 && MF.pageSummary.issues <= MP.pageSummary.issues, `${MF.pageSummary.issues}/${MP.pageSummary.issues} issues, ${MF.pageSummary.fixes} fixes, score ${MF.pageSummary.score}/${MP.pageSummary.score}`);
 check('many-issue page: every failed scored check is listed among its category’s issues', MP.pageSummary.categories.every((c) => c.issues >= c.failedChecks), MP.pageSummary.categories.filter((c) => c.failedChecks).map((c) => `${c.code}: ${c.failedChecks}/${c.issues}`).join('; '));
 const mfr = MF.recommendations;
-const freeHtml = await (async () => { const pg = await free.ctx.newPage(); await pg.goto(`${base}/scans/${idMF}`); await pg.waitForSelector('[data-testid="category-summary"]'); return pg.content(); })();
+const freeHtml = await (async () => { const pg = await free.ctx.newPage(); await pg.goto(`${base}/scans/${idMF}`); await pg.waitForSelector('[data-testid="category-summary"]', { state: 'attached' }); return pg.content(); })();
 check('…Free gets only the rank-1 fix, complete; the other fixes and their titles never reach the browser; Paid gets all', mfr.length === 1 && /Element:[\s\S]*Change:[\s\S]*Verify:/.test(fixParts(mfr[0])) && MP.recommendations.length >= 2 && MP.recommendations.slice(1).every((r) => !freeHtml.includes(r.title)) && MP.recommendations.every((r) => !r.fixLocked && r.fixes?.length), `free ${mfr.length} fix, paid ${MP.recommendations.length}; ${MF.pageSummary.locked.length} locked rows`);
 
 // ---- phone layout ----
-const pm = await paid.ctx.newPage(); await pm.setViewportSize({ width: 390, height: 844 }); await pm.goto(`${base}/scans/${idA}`); await pm.waitForSelector('[data-testid="category-summary"]');
+const pm = await paid.ctx.newPage(); await pm.setViewportSize({ width: 390, height: 844 }); await pm.goto(`${base}/scans/${idA}`); await pm.getByTestId('tab-categories').click(); await pm.waitForSelector('[data-testid="category-summary"]');
 const lay = await pm.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: innerWidth, rows: [...document.querySelectorAll('[data-testid="catsum-row"]')].map((r) => r.getBoundingClientRect()).filter((r) => r.right > innerWidth + 1 || r.left < -1).length }));
 check('phone (390px): the report, scorecard and category rows fit without sideways scrolling', lay.sw <= lay.w && lay.rows === 0, JSON.stringify(lay));
 await pm.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/report-390.png` : '/dev/null', fullPage: false }).catch(() => {});

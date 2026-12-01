@@ -21,7 +21,7 @@ const run = async (page) => { const n0 = calls().length; const r = await scan(pa
 const S = await run('saas-vague.html'), P = await run('portfolio.html'), V = await run('service-blocked.html');
 
 // ---- saved and rendered: the review covers all nine categories, ratings computed in code ----
-const report = async (ctx, id) => { const pg = await ctx.newPage(); await pg.goto(`${base}/scans/${id}`); await pg.waitForSelector('[data-testid="category-summary"]'); return pg; };
+const report = async (ctx, id) => { const pg = await ctx.newPage(); await pg.goto(`${base}/scans/${id}`); await pg.getByTestId('tab-categories').click(); await pg.waitForSelector('[data-testid="category-summary"]'); return pg; };
 const sp = await report(paid.ctx, S.id); const sHtml = await sp.content();
 const aiS = await sp.evaluate(() => [...document.querySelectorAll('[data-testid="catsum-ai"]')].map((e) => e.innerText));
 check('paid report: an AI review line on all nine category rows, separate from the score', aiS.length === 9 && aiS.every((t) => /AI review: (\d+\/100|not enough evidence)/.test(t) && /Separate from the score/.test(t)), aiS[0]);
@@ -31,6 +31,7 @@ check('vague SaaS hero: Product Clarity AI review is 0/100 from unmet criteria (
 check('the ungrounded point (a quote that is not on the page) is never shown as a finding', !sHtml.includes('This sentence does not exist on the page'));
 // Actionable AI findings carry a fix; open one and switch through every tool: no extra model call.
 const before = calls().length;
+await sp.getByTestId('tab-fixes').click();
 const row = sp.locator('[data-testid="issue-list"] li', { hasText: 'the headline does not say' }).first();
 const hasRow = await row.count();
 if (hasRow) { await sp.waitForLoadState('networkidle'); await sp.waitForTimeout(800); await row.locator('button').first().click(); await sp.waitForTimeout(300); }
