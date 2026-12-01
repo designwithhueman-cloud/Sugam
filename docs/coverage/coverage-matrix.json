@@ -2163,6 +2163,7 @@
     "SEC-001"
    ],
    "tests": [
+    "skill-rules.mjs",
     "tracks.mjs"
    ],
    "fixture": "fixture-proven (test/tracks.mjs)",
