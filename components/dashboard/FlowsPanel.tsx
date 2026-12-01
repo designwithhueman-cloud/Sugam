@@ -4,7 +4,7 @@
 // (plan, membership, policy); this component only calls /api/projects/:id/flows and /api/flows/:id.
 import * as React from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { blockedSummary, compareRuns, plainStep } from '@/packages/flow-engine/insights.ts';
+import { blockedSummary, compareRuns } from '@/packages/flow-engine/insights.ts';
 import { Badge, StepList } from './flow-steps.tsx';
 import { describeAssertion, handoffNoun, successOf } from '@/packages/flow-engine/journeys.ts';
 import type { Assertion, DiscoveryResult, Journey } from '@/packages/contracts/index.ts';

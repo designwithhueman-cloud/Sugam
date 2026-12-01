@@ -42,7 +42,7 @@ function renameTag(html: string, to: string): string {
 const attrOf = (html: string, name: string) => { const m = (html.match(START) || [''])[0].match(new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')); return m ? (m[2] ?? m[3] ?? m[4]) : null; };
 const textOf = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
-import { hexToRgb, lum, suggestForeground } from '../lib/contrast.ts';
+import { suggestForeground } from '../lib/contrast.ts';
 import { plainTitle } from '../lib/plain.ts';
 export { suggestForeground };
 

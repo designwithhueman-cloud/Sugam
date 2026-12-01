@@ -1,7 +1,7 @@
 import { CategoryEvaluator } from '../RuleEvaluator.ts';
 import type { ScorerOptions } from '../RuleScorer.ts';
 import type { WebsiteContext } from '../RuleTypes.ts';
-import { pickMeta, text } from './pick.ts';
+import { pickMeta } from './pick.ts';
 
 /** Accessibility reviewer: axe-core and the Sugam checks answer first; a model only explains failures. Sees only: axe-core results and the headings; nothing else */
 export class AccessibilityEvaluator extends CategoryEvaluator {

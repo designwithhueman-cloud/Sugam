@@ -1,15 +1,13 @@
 // Numbers for the workspace overview: one row per client project, the single finding that most needs attention,
 // and the signed-in person's own quick scans. Everything is read from stored scans and human decisions; nothing is estimated.
 import { journeySummary, scanEvidence } from './project-results.ts';
-import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNull } from 'drizzle-orm';
 import { scanSummaryView } from './scan-summary.ts';
 import { getDb, schema } from './db/index.ts';
 import { redactDeep } from './security/redact.ts';
 import { hasFeature, type PlanId } from './plans.ts';
 import type { Shot } from './review-view.ts';
 
-type Sev = 'critical' | 'serious' | 'moderate' | 'minor';
-const RANK: Record<Sev, number> = { critical: 0, serious: 1, moderate: 2, minor: 3 };
 
 export type ProjectRow = {
   id: string; name: string; client: string; url: string | null;
@@ -71,26 +69,6 @@ export async function workspaceOverview(orgId: string, plan: PlanId) {
   return { rows, attention };
 }
 
-/** A crop around the finding's first visible element, preferring the phone view. Null when the element was not located. */
-async function shotFor(scanId: string, issueId: string, label: string): Promise<Shot | null> {
-  const db = await getDb();
-  const inst = await db.select({ id: schema.issueInstances.id }).from(schema.issueInstances).where(eq(schema.issueInstances.issueId, issueId)).limit(10);
-  if (!inst.length) return null;
-  const boxes = (await db.select().from(schema.boundingBoxes).where(inArray(schema.boundingBoxes.instanceId, inst.map((i) => i.id)))).filter((b) => b.visible && b.width > 0 && b.height > 0);
-  const box = boxes.find((b) => b.viewport === 'mobile') ?? boxes[0];
-  if (!box) return null;
-  const [v] = await db.select().from(schema.scanViewports).where(and(eq(schema.scanViewports.scanId, scanId), eq(schema.scanViewports.viewport, box.viewport)));
-  if (!v || box.y + box.height > v.pageHeight) return null;
-  const phone = box.viewport === 'mobile'; const pad = 28;
-  const w = Math.min(v.pageWidth, Math.max(phone ? v.pageWidth : 640, box.width + pad * 2)); const h = Math.min(v.pageHeight, Math.max(phone ? 260 : 300, box.height + pad * 2));
-  const cx = Math.max(0, Math.min(v.pageWidth - w, box.x + box.width / 2 - w / 2)); const cy = Math.max(0, Math.min(v.pageHeight - h, box.y + box.height / 2 - h / 2));
-  return {
-    src: `/api/scans/${scanId}/screenshot/${box.viewport}`, pageWidth: v.pageWidth, pageHeight: v.pageHeight, viewport: box.viewport,
-    crop: { x: Math.round(cx), y: Math.round(cy), width: Math.round(w), height: Math.round(h) },
-    boxes: [{ box: { x: box.x, y: box.y, width: box.width, height: box.height }, kind: 'affected', label }],
-    alt: `${phone ? 'Phone' : 'Desktop'} screenshot (${v.viewportWidth}px wide) with the affected element outlined`,
-  };
-}
 
 export async function quickScans(userId: string, limit?: number) {
   const db = await getDb();

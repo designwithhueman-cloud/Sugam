@@ -16,7 +16,7 @@ import { verdict } from '@/packages/security-exposure/index.ts';
 import { ProjectHead, projectMain } from '@/components/dashboard/ProjectHead.tsx';
 import { LaunchCheckPanel } from '@/components/dashboard/LaunchCheckPanel.tsx';
 import { RescanButton } from '@/components/report/RescanButton.tsx';
-import { DayDate, Panel, btnOutline, btnPrimary } from '@/components/dashboard/bits.tsx';
+import { DayDate, Panel, btnPrimary } from '@/components/dashboard/bits.tsx';
 import { scanStates } from '@/lib/project-results.ts';
 import { hasFeature } from '@/lib/plans.ts';
 import { planForProject } from '@/lib/entitlements.ts';

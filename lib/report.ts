@@ -38,7 +38,6 @@ function recMeta(r: typeof schema.recommendations.$inferSelect, fs: (typeof sche
   const ownerId = ownerF ? canonicalFor(ownerF.ruleId) : null; const top = ownerId ? BY_ID.get(ownerId) : null;
   const relIds = [...new Set([...(ownerId ? RELATED[ownerId] ?? [] : []), ...members.map((m) => canonicalFor(m.ruleId)).filter((x): x is string => !!x && x !== ownerId)])];
   const lensIds = [...new Set([...(ownerId ? LENSES[ownerId] ?? [] : []), ...relIds.flatMap((x) => LENSES[x] ?? [])])];
-  const sev = ownerF?.severity === 'critical' ? 'critical' : ownerF?.severity === 'serious' ? 'major' : 'minor';
   const ownerOther = members.length > 1 ? 'Most specific rule that directly explains the failure; the other findings in this group are linked evidence and are not counted again.' : 'The only rule that explains this failure.';
   return {
     ownerIssueId: ownerF?.issueId ?? null,

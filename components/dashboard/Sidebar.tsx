@@ -2,7 +2,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Layers, BarChart3, Lock, Settings, ChevronDown, LogOut, Menu, X, Check, Plus, Table2, LayoutDashboard, Rocket } from 'lucide-react';
+import { Home, Layers, BarChart3, Lock, Settings, ChevronDown, LogOut, Menu, X, Check, Plus, LayoutDashboard, Rocket } from 'lucide-react';
 import { logoutAction } from '@/app/actions.ts';
 import { cn } from '@/lib/utils.ts';
 import { Wordmark } from '@/components/landing/Header.tsx';
