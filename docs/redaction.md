@@ -43,13 +43,13 @@ A scan that hid values says so in its notes ("5 values that look like secrets we
 ## Screenshots
 
 Just before each screenshot (desktop, phone, the 320px pass, and the early phone screenshot) the scanner hides **visible** secret text: text nodes, input values and placeholders,
-CSS generated content (`::before`, `::after`), open shadow roots and same-origin frames. It checks that nothing secret-shaped is left, takes the image, and puts the page back, so
+CSS generated content (`::before`, `::after`), open shadow roots, and frames of the same or another origin (Build 1; other-origin frames and CSS text inside shadow roots were pictured unmasked before). It checks that nothing secret-shaped is left, takes the image, and puts the page back, so
 measurements and findings still use the real page. **If a secret was detected and could not be hidden, no image of the page is kept:** a plain notice is stored in its place
 (the same image for every page) and the scan says so. The early screenshot is simply not produced.
 
 ## What redaction does not cover
 
-- **Pixels.** A secret drawn inside an image, a canvas, a video or a PDF, or in a cross-origin frame, closed shadow root or browser plug-in, cannot be detected or hidden.
+- **Pixels.** A secret drawn inside an image, a canvas, a video or a PDF, or in a closed shadow root or browser plug-in, cannot be detected or hidden. A picture is withheld only when a secret was detected and could not be rewritten.
 - **A page that fights back.** A page that rewrites the browser's own string functions before the check can make the in-page check lie. (A page that only blocks text changes is caught: the image is omitted.)
 - **Formats we do not know.** Detection is by pattern. A secret in a format not in the table is not recognised.
 - **Screenshots and rows stored before this change.** Old text rows are masked on read but stay raw in the database until they are scrubbed (no scrub script exists). Old screenshots are not changed.
