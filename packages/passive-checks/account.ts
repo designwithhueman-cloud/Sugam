@@ -38,10 +38,10 @@ export const sec025: Check = (obs) => {
   const findings: Finding[] = [];
   for (const c of obs.cookies) {
     if (!SESSIONISH.test(c.name) || NOT_SESSION.test(c.name)) continue;
-    const missing = [!c.httpOnly && 'HttpOnly', !c.secure && !isLocal(obs.origin) && 'Secure', c.sameSite === 'None' && 'a restrictive SameSite'].filter(Boolean) as string[];
+    const missing = [!c.httpOnly && 'HttpOnly', !c.secure && !isLocal(obs.origin) && 'the “Secure” attribute', c.sameSite === 'None' && 'a restrictive SameSite'].filter(Boolean) as string[];
     if (missing.length) findings.push(finding({ checkId: 'SEC-025', title: 'A cookie that looks like a session lacks protective attributes', location: c.domain, evidence: [`cookie “${c.name}” on ${c.domain}: missing ${missing.join(', ')}`], label: 'inferred', severity: 'medium', severityRule: 'Only the name suggests it holds a session.', impact: 'If it holds a sign-in, scripts or other sites may be able to use it.', confidence: 'medium', key: `${c.name}@${c.domain}` }));
   }
-  const list = obs.cookies.map((c) => `${c.name} (${c.domain}; HttpOnly ${c.httpOnly ? 'yes' : 'no'}, Secure ${c.secure ? 'yes' : 'no'}, SameSite ${c.sameSite})`);
+  const list = obs.cookies.map((c) => `${c.name} (${c.domain}; HttpOnly ${c.httpOnly ? 'yes' : 'no'}, “Secure” ${c.secure ? 'yes' : 'no'}, SameSite ${c.sameSite})`);
   return result('SEC-025', 'Cookies set before sign-in', findings, { why: list.length ? `Cookies seen before sign-in (names and attributes only): ${list.slice(0, 15).join('; ')}` : 'No cookies were set during the visit.' });
 };
 

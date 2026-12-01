@@ -46,7 +46,7 @@ const rotated = makeCanaries().stripe; const third = await run({ ...planted, js:
 const keyPrint = (r) => r.results.find((x) => x.checkId === 'SEC-015').findings.find((f) => f.evidence[0].startsWith('sk_live_'))?.fingerprint;
 check('after the key is rotated its fingerprint changes and the others stay', keyPrint(third.out.report) !== keyPrint(rep) && third.out.report.results[0].findings.filter((f) => rep.results[0].findings.some((g) => g.fingerprint === f.fingerprint)).length === 4);
 
-const tidy = await run({ js: publicStuff, headers: { '*': { 'permissions-policy': 'camera=()' } }, robots: 'User-agent: *\nDisallow:\n', sitemap: '<urlset></urlset>', mapContent: 'export const a = 1;' });
+const tidy = await run({ js: publicStuff, headers: { '*': { 'permissions-policy': 'camera=()', 'x-frame-options': 'DENY' } }, robots: 'User-agent: *\nDisallow:\n', sitemap: '<urlset></urlset>', mapContent: 'export const a = 1;' });
 check('a tidy site: public keys and placeholders are not flagged; only the source map is mentioned', tidy.out.report.results.find((r) => r.checkId === 'SEC-015').status === 'none' && tidy.out.report.results.filter((r) => r.status === 'found').map((r) => r.checkId).join() === 'SEC-017', tidy.out.report.results.filter((r) => r.status === 'found').map((r) => r.checkId).join());
 const failed = runChecks(first.obs, ctx, { mask: { maxLength: 10 } });
 check('if the results cannot be masked, there is no report at all', failed.ok === false && !('report' in failed) && Object.values(K).every((v) => !failed.reason.includes(v)), failed.reason);
