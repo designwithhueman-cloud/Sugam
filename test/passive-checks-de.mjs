@@ -38,7 +38,7 @@ check('SEC-029 and SEC-034 are always not checked, each with questions for the b
 const provider = await run({ pricing: '<p>Pay below</p><iframe title="card" src="https://js.stripe.invalid/frame"></iframe>' });
 const synthetic = { ...provider.obs, origin: 'https://shop.example', finalUrl: 'https://shop.example/', pages: [
   { ...provider.obs.pages[0], url: 'https://shop.example/pricing', role: 'payment', forms: [], assets: [{ url: 'https://js.stripe.com/v3', kind: 'script', integrity: false, thirdParty: true }, { url: 'https://js.stripe.com/elements', kind: 'frame', integrity: false, thirdParty: true }, { url: 'http://cdn.example.net/a.js', kind: 'script', integrity: false, thirdParty: true }] },
-  { ...provider.obs.pages[0], url: 'http://shop.example/login', role: 'login', forms: [{ page: '', action: 'http://shop.example/session', method: 'post', fields: [{ type: 'password', name: 'password', autocomplete: 'current-password' }], captcha: false, inFrame: false }], assets: [] },
+  { ...provider.obs.pages[0], url: 'http://shop.example/login', role: 'login', forms: [{ page: '', action: 'http://shop.example/session', method: 'post', fields: [{ type: 'password', name: 'password', autocomplete: 'current-password' }], inFrame: false }], assets: [] },
 ] };
 const syn = runChecks(synthetic, ctx).report; const s = (id) => syn.results.find((r) => r.checkId === id);
 check('SEC-031: a payment provider’s frame and no card fields: not flagged', s('SEC-031').findings.length === 0 && /js\.stripe\.com/.test(s('SEC-031').why));

@@ -19,11 +19,10 @@ const STATE_CHANGING = /\/(logout|signout|delete|remove|destroy|checkout|cart\/a
 
 const IN_PAGE = `() => {
   const abs = (u) => { try { return new URL(u, location.href).href; } catch { return ''; } };
-  const captchaOn = !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], .g-recaptcha, .h-captcha, .cf-turnstile, script[src*="recaptcha"], script[src*="hcaptcha"], script[src*="turnstile"]');
   const field = (i) => ({ type: (i.getAttribute('type') || i.tagName.toLowerCase()).toLowerCase(), name: (i.getAttribute('name') || i.id || i.getAttribute('placeholder') || '').slice(0, 60), autocomplete: (i.getAttribute('autocomplete') || '').toLowerCase() });
-  const forms = [...document.querySelectorAll('form')].slice(0, 20).map((f) => ({ action: abs(f.getAttribute('action') || location.href), method: (f.getAttribute('method') || 'get').toLowerCase(), fields: [...f.querySelectorAll('input, select, textarea')].slice(0, 40).map(field), captcha: captchaOn, inFrame: false }));
+  const forms = [...document.querySelectorAll('form')].slice(0, 20).map((f) => ({ action: abs(f.getAttribute('action') || location.href), method: (f.getAttribute('method') || 'get').toLowerCase(), fields: [...f.querySelectorAll('input, select, textarea')].slice(0, 40).map(field), inFrame: false }));
   const loose = [...document.querySelectorAll('input[type=password], input[autocomplete^="cc-"], input[name*="card" i]')].filter((i) => !i.closest('form')).slice(0, 10);
-  if (loose.length) forms.push({ action: '', method: '', fields: loose.map(field), captcha: captchaOn, inFrame: false });
+  if (loose.length) forms.push({ action: '', method: '', fields: loose.map(field), inFrame: false });
   const assets = [
     ...[...document.querySelectorAll('script[src]')].map((s) => ({ url: s.src, kind: 'script', integrity: !!s.integrity })),
     ...[...document.querySelectorAll('link[rel~="stylesheet"][href]')].map((l) => ({ url: l.href, kind: /fonts?\\./.test(l.href) ? 'font' : 'style', integrity: !!l.integrity })),

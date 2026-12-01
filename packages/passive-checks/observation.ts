@@ -5,7 +5,7 @@ export type Req = { url: string; method: string; type: string; thirdParty: boole
 export type Script = { url: string; inline: boolean; thirdParty: boolean; text: string };
 export type Cookie = { name: string; domain: string; secure: boolean; httpOnly: boolean; sameSite: string; lifetimeDays: number | null; page: string };
 export type Field = { type: string; name: string; autocomplete: string };
-export type Form = { page: string; action: string; method: string; fields: Field[]; captcha: boolean; inFrame: boolean };
+export type Form = { page: string; action: string; method: string; fields: Field[]; inFrame: boolean };
 export type PageSeen = { url: string; role: 'home' | 'login' | 'signup' | 'reset' | 'payment' | 'other'; status: number; headers: Record<string, string>; html: string; text: string; forms: Form[]; storageKeys: string[];
   assets: { url: string; kind: 'script' | 'style' | 'font' | 'frame'; integrity: boolean; thirdParty: boolean }[]; consent: boolean; links: string[] };
 export type Route = { url: string; foundIn: 'link' | 'sitemap' | 'robots'; status: number; type: string; body: string };
