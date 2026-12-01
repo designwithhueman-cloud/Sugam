@@ -54,7 +54,7 @@ check('(paid) the overview says what changed, or that it is the baseline, and le
 const a2 = await post(ctx3, { url: F + '/launch/unnamed-button.html' }); await p3.goto(base + a2.body.next); await p3.locator('[data-testid=changes][data-state=compared]').waitFor({ timeout: 240000 });
 check('(paid) on return it compares with the last check: nothing new or fixed, checks comparable', (await p3.getByTestId('changes-new-n').innerText()) === '0' && (await p3.getByTestId('changes-fixed-n').innerText()) === '0' && (await p3.getByTestId('changes-incomparable').count()) === 0);
 const j0 = await p3.getByTestId('journeys-summary').innerText();
-check('(paid) journeys are shown apart from the page score', /separate from the page score/.test(j0));
+check('(paid) journeys are shown apart from the page score', /Not part of the page score/.test(j0));
 const tabs = await p3.getByTestId('project-tabs').getByRole('link').allInnerTexts();
 check('(paid) every project page carries the four views: Overview, Findings, Journeys, History', tabs.join('|') === 'Overview|Findings|Journeys|History', tabs.join('|'));
 await p3.getByTestId('project-tabs').getByRole('link', { name: 'Findings' }).click(); await p3.getByTestId('page-findings').waitFor({ timeout: 30000 });

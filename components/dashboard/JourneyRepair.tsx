@@ -47,7 +47,7 @@ export function JourneyRepair({ scanId, projectId, j, projectTool, onChange, ver
           {groups.map(({ g, tools }) => <optgroup key={g} label={GROUP_LABEL[g]}>{tools.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}
         </select>
         <span data-testid="aj-builder-source" data-source={source ?? ''} className="text-sm text-neutral-700">{source === 'finding' ? 'Chosen for this journey' : source === 'project' ? 'Your project’s tool' : 'Not saved yet'}</span>
-        {projectTool !== tool && <button type="button" onClick={() => void useForProject()} data-testid="aj-builder-project" className="min-h-11 rounded-full border-2 border-ink bg-white px-4 text-sm font-semibold text-ink hover:bg-black/5">Use {toolById(tool)?.name} for every fix in this project</button>}
+        {projectTool !== tool && <button type="button" onClick={() => void useForProject()} data-testid="aj-builder-project" className="min-h-11 text-sm font-semibold text-ink underline underline-offset-4">Use {toolById(tool)?.name} for every fix in this project</button>}
       </div>
       {saved && <p role="status" data-testid="aj-builder-saved" className="text-sm font-semibold text-ink">{saved}</p>}
 
@@ -77,11 +77,11 @@ export function JourneyRepair({ scanId, projectId, j, projectTool, onChange, ver
 
       <div className="space-y-2 border-t border-black/10 pt-3" data-testid="aj-verify-box">
         <p className={`text-base text-neutral-800 ${wrap}`}>Apply the change and publish it. Then Avara replays “{f.journeyTitle}”{j.adjacent ? <> and re-checks “{j.adjacent.title}”, which worked in this check,</> : null} to prove it.</p>
-        <button type="button" onClick={() => void verify()} disabled={busy || running} data-testid="aj-verify" className="inline-flex min-h-12 items-center rounded-full bg-ink px-6 text-base font-semibold text-white hover:bg-neutral-800 disabled:opacity-70">{running ? 'Verifying…' : r ? 'Verify repair again' : 'Verify repair'}</button>
+        <button type="button" onClick={() => void verify()} disabled={busy || running} data-testid="aj-verify" className="inline-flex min-h-12 items-center rounded-full border-2 border-ink bg-white px-6 text-base font-semibold text-ink hover:bg-black/5 disabled:opacity-70">{running ? 'Verifying…' : r ? 'Verify repair again' : 'Verify repair'}</button>
         {err && <p role="alert" className="text-[15px] font-semibold text-[#7a1f0b]">{err}</p>}
         {running && <p role="status" data-testid="aj-verifying" className="text-[15px] text-neutral-800">Replaying the journey{j.adjacent ? ` and “${j.adjacent.title}”` : ''}. Your site is not changed.</p>}
         {r && !running && (
-          <div data-testid="aj-repair-result" data-outcome={r.outcome ?? ''} data-target={r.targetResult ?? ''} data-adjacent={r.adjacent?.result ?? ''} className="space-y-2 rounded-xl bg-white p-4">
+          <div data-testid="aj-repair-result" data-outcome={r.outcome ?? ''} data-target={r.targetResult ?? ''} data-adjacent={r.adjacent?.result ?? ''} className={`space-y-2 rounded-xl p-4 ${r.outcome === 'fixed_clean' ? 'border-2 border-[#2f9e6a] bg-[#eaf7f0]' : 'bg-white'}`}>
             <div className="flex flex-wrap gap-2">
               {tgt && <span data-testid="aj-target-result" className={`rounded-full px-3 py-0.5 text-sm font-semibold ${tgt.cls}`}>{tgt.label}</span>}
               {nb && <span data-testid="aj-adjacent-result" className={`rounded-full px-3 py-0.5 text-sm font-semibold ${nb.cls}`}>{nb.label}{r.adjacent?.title ? `: ${r.adjacent.title}` : ''}</span>}

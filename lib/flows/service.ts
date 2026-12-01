@@ -33,7 +33,7 @@ export async function listFlows(projectId: string) {
   const db = await getDb();
   const flows = await db.select().from(schema.flows).where(eq(schema.flows.projectId, projectId)).orderBy(desc(schema.flows.createdAt));
   const out = [];
-  for (const f of flows) { const [last] = await db.select({ id: schema.flowRuns.id, status: schema.flowRuns.status, startedAt: schema.flowRuns.startedAt }).from(schema.flowRuns).where(eq(schema.flowRuns.flowId, f.id)).orderBy(desc(schema.flowRuns.startedAt)).limit(1); out.push({ id: f.id, name: f.name, version: f.version, journeyKey: f.journeyKey, definition: f.definition, createdAt: f.createdAt, lastRun: last ?? null }); }
+  for (const f of flows) { const [last] = await db.select({ id: schema.flowRuns.id, status: schema.flowRuns.status, startedAt: schema.flowRuns.startedAt, environment: schema.flowRuns.environment }).from(schema.flowRuns).where(eq(schema.flowRuns.flowId, f.id)).orderBy(desc(schema.flowRuns.startedAt)).limit(1); out.push({ id: f.id, name: f.name, version: f.version, journeyKey: f.journeyKey, definition: f.definition, createdAt: f.createdAt, lastRun: last ?? null }); }
   return out;
 }
 

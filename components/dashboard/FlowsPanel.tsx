@@ -10,12 +10,13 @@ import { describeAssertion, handoffNoun, successOf } from '@/packages/flow-engin
 import type { Assertion, DiscoveryResult, Journey } from '@/packages/contracts/index.ts';
 import { JourneyRepair, type RepairJourney, type RepairView } from './JourneyRepair.tsx';
 import { AutoJourney } from './AutoJourney.tsx';
+import { stateNow } from '@/lib/journey-state.ts';
 import { journeysOf, useCheck, type CheckView } from './journey-check.ts';
 import { AlertsPanel, WatchLine, useMonitoring, type Monitoring } from './MonitoringPanel.tsx';
 
 type FlowFix = { failure: RepairJourney['failure']; adjacent: { key: string; title: string } | null; repair: RepairView | null; builder: RepairJourney['builder']; projectTool: string | null };
 
-type Row = { id: string; name: string; version: number; steps: number; startUrl: string; success?: string[]; handoff?: string | null; lastRun: { status: string; at: string } | null };
+type Row = { id: string; name: string; version: number; steps: number; startUrl: string; success?: string[]; handoff?: string | null; lastRun: { status: string; at: string; environment?: string | null } | null };
 type Proposal = { id: string; flowId: string; kind: string; reason: string };
 type Disc = { id: string; status: string; error: string | null; startUrl: string; result: DiscoveryResult | null; saved: Record<string, { flowId: string; name: string }> };
 type Cond = { a: Assertion; keep: boolean };
@@ -51,11 +52,14 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
   const verifying = Object.values(fixes).some((x) => x?.repair?.status === 'running');
   React.useEffect(() => { if (!verifying) return; const t = setInterval(() => { for (const [id, x] of Object.entries(fixes)) if (x?.repair?.status === 'running') void loadFix(id); void reload(); }, 2000); return () => clearInterval(t); }, [verifying, fixes, loadFix]);
 
+  // A scheduled check that runs while the page is open refreshes the rows too, so a row never shows an older result than the watch has.
+  const checked = mon.m.watches.map((w) => `${w.flowId}:${w.lastCheckedAt}`).join('|'); const seen = React.useRef(checked);
+  React.useEffect(() => { if (seen.current !== checked) { seen.current = checked; void reload(); } }, [checked]);   // eslint-disable-line react-hooks/exhaustive-deps
   async function api(method: string, path: string, body?: unknown) {
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     return { ok: r.ok, status: r.status, data: (await r.json().catch(() => null)) as Record<string, any> | null };
   }
-  async function reload() { const r = await api('GET', `/api/projects/${projectId}/flows`); if (r.ok) { setProposals((r.data!.proposals as Proposal[]) ?? []); setRows((r.data!.flows as any[]).map((f) => ({ id: f.id, name: f.name, version: f.version ?? 1, steps: f.definition?.steps?.length ?? 0, startUrl: f.definition?.startUrl ?? '', success: successOf(f.definition), handoff: handoffNoun(f.journeyKey), lastRun: f.lastRun ? { status: f.lastRun.status, at: f.lastRun.startedAt } : null }))); } }
+  async function reload() { const r = await api('GET', `/api/projects/${projectId}/flows`); if (r.ok) { setProposals((r.data!.proposals as Proposal[]) ?? []); setRows((r.data!.flows as any[]).map((f) => ({ id: f.id, name: f.name, version: f.version ?? 1, steps: f.definition?.steps?.length ?? 0, startUrl: f.definition?.startUrl ?? '', success: successOf(f.definition), handoff: handoffNoun(f.journeyKey), lastRun: f.lastRun ? { status: f.lastRun.status, at: f.lastRun.startedAt, environment: f.lastRun.environment } : null }))); } }
 
   // ---- journey discovery: find candidate journeys from the site's address, let the owner say what success means, save them as flows ----
   const seed = (d: Disc) => { const c: Record<string, Cond[]> = {}; for (const j of d.result?.journeys ?? []) c[j.id] = ((j.steps[j.steps.length - 1] as { expect?: Assertion[] }).expect ?? []).map((a) => ({ a, keep: true })); setConds((x) => ({ ...c, ...x })); };
@@ -128,14 +132,16 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
   const openIncidents = mon.m.incidents.filter((i) => i.status === 'open');
   const inScan = new Set(list.map((x) => x.savedFlow?.id).filter((id): id is string => !!id && rows.some((r) => r.id === id)));
   const others = rows.length - inScan.size;
+  // A saved journey the latest scan just checked has been run, even before its own first run: say what the scan found.
+  const fromScan = (id: string) => { const x = list.find((y) => y.savedFlow?.id === id && y.status === 'done'); return x ? { verdict: stateNow({ verdict: x.verdict, checkedAt: x.finishedAt ?? check?.at, repair: x.repair }).verdict, at: String(x.finishedAt ?? check?.at ?? '') } : null; };
   // One saved journey: its schedule and buttons, and behind them its last result, comparisons and (when its own run is the newest failure) the fix.
   const flowBody = (f: Row, nested = false) => { const r = runs[f.id]; const failing = f.lastRun?.status === 'failed' && !!fixes[f.id]?.failure && !fixInCheck.has(f.id); return (<>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 flex-1 basis-60"><p className={nested ? 'truncate sr-only' : 'truncate font-semibold text-ink'}>{f.name}{f.version > 1 && <span data-testid="flow-version" className="ml-2 text-xs font-normal text-slate-600">version {f.version}</span>}</p>
                   {f.handoff && <p data-testid="handoff-status" className="text-sm text-slate-700"><span className="font-medium">{!f.lastRun ? `${f.handoff} link not checked yet` : f.lastRun.status === 'passed' ? `${f.handoff} link verified` : f.lastRun.status === 'running' ? `${f.handoff} link being checked` : `${f.handoff} link not verified`}</span> · {f.handoff} completion untested</p>}
-                  <WatchLine flowId={f.id} m={mon.m} act={mon.act} /></div>
-                <div className="flex flex-wrap items-center gap-2">{f.lastRun && <Badge s={f.lastRun.status} />}
+                  <WatchLine flowId={f.id} lastRun={f.lastRun} fromScan={fromScan(f.id)} m={mon.m} act={mon.act} /></div>
+                <div className="flex flex-wrap items-center gap-2">
                   {failing && open !== f.id && <Button size="sm" data-testid="flow-fix-open" onClick={() => show(f.id)}>Why and how to fix</Button>}
                   <Button size="sm" variant="outline" onClick={() => show(f.id)} aria-expanded={open === f.id}>{open === f.id ? 'Hide result' : 'Last result'}</Button>
                   <Button size="sm" variant="outline" disabled={busy === f.id} onClick={() => run(f.id)}>{busy === f.id ? 'Running…' : f.lastRun ? 'Run again' : 'Run'}</Button>
@@ -169,7 +175,7 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
           {d.comparisons.map((c) => <div key={c.id} data-testid="deployment-comparison" data-status={c.status} className="mt-3"><p className="text-sm font-semibold text-ink">{c.name}</p>{c.status === 'done' && c.detail ? compareCard(c) : <p data-testid="deploy-waiting" className="mt-1 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{c.status === 'running' ? 'Comparing now…' : 'Waiting to compare…'}</p>}</div>)}
           {d.skipped.length > 0 && <div data-testid="deploy-skipped" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><p className="font-semibold">{d.skipped.length} flow{d.skipped.length === 1 ? ' was' : 's were'} not compared</p><ul className="mt-1 list-disc pl-5">{d.skipped.map((x) => <li key={x.flowId} data-reason={x.reason}><span className="font-medium">{x.name}</span>: {x.message}</li>)}</ul></div>}
         </div>)}</div>}
-      {check && <div className="-mb-6 min-w-0"><AutoJourney check={check} refresh={refresh} openKey={journeyKey} repairInSaved={repairBelow} renderSaved={(id) => { const f = rows.find((r) => r.id === id); return f ? <div data-testid="flow-row" className="border-t border-stone-line pt-3">{flowBody(f, true)}</div> : null; }} onWatched={() => { void reload(); void mon.load(); }} /></div>}
+      {check && <div className="-mb-6 min-w-0"><AutoJourney check={check} refresh={refresh} openKey={journeyKey} repairInSaved={repairBelow} savedRun={(id) => rows.find((r) => r.id === id)?.lastRun ?? null} renderSaved={(id) => { const f = rows.find((r) => r.id === id); return f ? <div data-testid="flow-row" className="border-t border-stone-line pt-3">{flowBody(f, true)}</div> : null; }} onWatched={() => { void reload(); void mon.load(); }} /></div>}
       {(others > 0 || !check) && <section aria-labelledby="flows-h" className="min-w-0 rounded-2xl border border-stone-line bg-white p-4 sm:p-6">
         <h2 id="flows-h" className="text-xl font-semibold tracking-tight text-ink">{check ? 'Other saved journeys' : 'Saved journeys'}</h2>
         {rows.length === 0 && <p className="mt-2 text-pine-700">No saved journeys yet. Add one below.</p>}

@@ -74,6 +74,10 @@ check('Find: only the broken journey offers a repair', (await C.page.getByTestId
 const why = await card.getByTestId('aj-why-text').innerText();
 check('Why: the failed condition is named in plain words, with what the page said instead', P.failure?.kind === 'missing_text' && why.includes(PLAN_SENTENCE) && /did not/.test(why) && /Plans are coming soon/.test(await card.getByTestId('aj-repair').innerText()), why.slice(0, 200));
 
+{ const W = await C.ctx.newPage(); await W.goto(`${BASE}/app/${slugC}`); const att = W.getByTestId('attention-journey'); await att.waitFor({ timeout: 60000 });
+  check('the workspace home leads with the journey visitors cannot finish, and links to its failed step', /Pricing/i.test(await att.innerText()) && /flows\?(journey|flow)=/.test(await att.getByRole('link').getAttribute('href')), await att.innerText());
+  await W.goto(projC + '/ready'); const rd = await W.locator('main').innerText(); check('Ready to launch never says a journey the scan just checked "has not been run yet"', !/Pricing[^\n]*has not been run yet/i.test(rd), rd.match(/.{0,80}run yet.{0,20}/)?.[0] ?? '');
+  await W.close(); }
 // ================= 3. the fix, in the person's builder =================
 const rep = card.getByTestId('aj-repair'); const sel = card.getByTestId('aj-builder');
 check('Fix: nothing is saved yet, so the choice is open', (await card.getByTestId('aj-builder-source').getAttribute('data-source')) === '' && (await builders(C, PID)).project === null);
@@ -109,6 +113,10 @@ check('Verify: the approved version 2 was replayed, no discovery ran, and only t
 const runFlow = async (id) => { await api(C, 'POST', `/api/flows/${id}/runs`); return until(async () => { const r = (await api(C, 'GET', `/api/flows/${id}/runs`)).body?.runs?.[0]; return r && r.status !== 'running' ? r : null; }, 180000, 1000); };
 const rp = await runFlow(flow.id); const rc = await runFlow(flowC.id); await idle();
 check('(setup) the saved Pricing flow fails its run on the changed site and the saved Contact flow passes', rp?.status === 'failed' && rc?.status === 'passed', `${rp?.status}/${rc?.status}`);
+{ // one status, one source, one time: a manual run is called that, and the schedule never says "not run yet" beside it
+  const M = await C.ctx.newPage(); await M.goto(projC + '/flows'); const line = M.getByTestId('flow-row').filter({ has: M.locator('p.truncate', { hasText: flow.name }) }).getByTestId('watch-line'); await line.waitFor({ timeout: 60000 }); const t = (await line.innerText()).replace(/\s+/g, ' ');
+  check('a saved journey row states one result with its source and time, then its schedule: never "Failed" beside "not run yet"', /Failed in a manual run, \w{3} \d+/.test(t) && /(First scheduled|Next) check/.test(t) && !/not run yet|Last:/i.test(t), t);
+  await M.close(); }
 const FP = await C.ctx.newPage(); await FP.goto(projC + '/flows'); const rowP = FP.getByTestId('flow-row').filter({ has: FP.locator('p.truncate', { hasText: flow.name }) }); const rowC = FP.getByTestId('flow-row').filter({ has: FP.locator('p.truncate', { hasText: flowC.name }) });
 const openRow = async () => { await rowP.getByRole('button', { name: /^(Why and how to fix|Last result)$/ }).first().click(); };
 await openRow(); await rowP.getByTestId('aj-repair').waitFor({ timeout: 60000 });
@@ -146,7 +154,10 @@ site.state.removed.delete('/contact'); const w4 = await stats(); await cardE.get
 const resG = cardE.locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]'); await resG.waitFor({ timeout: 240000 }); await idle(); const w5 = await stats();
 check('fixed properly: "Target fixed" and "Adjacent journey still works: Contact"', /Target fixed/.test(await cardE.getByTestId('aj-target-result').innerText()) && /Adjacent journey still works: Contact/.test(await cardE.getByTestId('aj-adjacent-result').innerText()) && /Fixed\./.test(await cardE.getByTestId('aj-repair-message').innerText()), await resG.innerText());
 check('both journeys passed first time, so each ran once', w5.runs - w4.runs === 2, `runs +${w5.runs - w4.runs}`);
-check('the original scan result is history: the card still says Broken, with the repair under it', (await cardE.getByTestId('aj-verdict').innerText()) === 'Broken');
+check('after a clean verification the row says it is fixed since the scan; the scan’s own verdict stays on record, with the proof under it', (await cardE.getByTestId('aj-verdict').innerText()) === 'Fixed since the scan' && (await cardE.getAttribute('data-verdict')) === 'broken', await cardE.getByTestId('aj-verdict').innerText());
+{ const O = await C.ctx.newPage(); await O.goto(projC); const jr = O.getByTestId('journeys-summary'); await jr.waitFor({ timeout: 60000 }); const top = (await O.getByTestId('top-problem').innerText()).replace(/\s+/g, ' ');
+  check('Overview after the verified fix: it no longer says visitors cannot finish Pricing', !/finish .{0,3}See pricing|Pricing.{0,20}(failing|broken)/i.test(top), top.slice(0, 160));
+  await O.close(); }
 await C.page.reload(); await C.page.getByTestId('aj-journey').filter({ has: C.page.getByTestId('aj-goal').filter({ hasText: /pricing/i }) }).first().locator('[data-testid=aj-repair-result][data-outcome=fixed_clean]').waitFor({ timeout: 60000 });
 check('after a refresh the latest proof is still shown, and nothing ran', (await stats()).runs === w5.runs);
 
@@ -181,6 +192,7 @@ const pageScan = (await api(C, 'POST', '/api/scans', { url: `http://127.0.0.1:${
 await until(async () => (await api(C, 'GET', `/api/scans/${pageScan}`)).body?.status === 'completed', 300000, 2000); await finished(C, pageScan);
 const openFix = async (pg, n = 0) => { await pg.getByTestId('see-fix').nth(n).click(); const panel = pg.locator('[data-testid^="fix-"][data-tool]:visible'); await until(async () => (await panel.count()) > n, 20000, 200); return panel.nth(n); };   // See fix opens the panel; panels are closed after every load
 await C.page.goto(`${BASE}/scans/${pageScan}`); await C.page.getByTestId('see-fix').first().waitFor({ timeout: 60000 }); const first = await openFix(C.page, 0);
+check('a project report leads back to its project', (await C.page.getByTestId('back-to-project').getAttribute('href')) === `/app/${slugC}/projects/${PID}`);
 check('a page finding opens in the project’s tool (Next.js) when it has none of its own', (await first.getAttribute('data-tool')) === 'nextjs' && (await first.getByTestId('fix-builder-source').getAttribute('data-source')) === 'project');
 await first.locator('select').selectOption('shopify'); await first.getByTestId('fix-builder-source').filter({ hasText: /Chosen for this finding/ }).waitFor({ timeout: 15000 });
 const bs2 = await builders(C, PID); const fk = Object.keys(bs2.findings).filter((k) => k.startsWith('finding:'));

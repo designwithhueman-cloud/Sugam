@@ -8,7 +8,7 @@ type Watch = { status: string; nextCheckAt: string | Date | null; lastOutcome: s
 type Found = { id: string; title: string; purpose: string; observed: string[]; external: { label: string; destination: string; foundIn: string[]; occurrences: number } | null };
 export type JourneyView = {
   id: string; key: string; position: number; status: string; reason: string | null; message: string | null; verdict: string | null; verified: string[]; untested: string[];
-  journey: Found; expected: string[]; observed: string | null; failedStep: string | null; steps: unknown[]; savedFlow: { id: string; name: string } | null; approvedVersion: number | null; watch: Watch;
+  journey: Found; expected: string[]; observed: string | null; failedStep: string | null; steps: unknown[]; savedFlow: { id: string; name: string } | null; approvedVersion: number | null; watch: Watch; finishedAt?: string | Date | null;
 } & Partial<Pick<RepairJourney, 'runId' | 'failure' | 'adjacent' | 'repair' | 'builder'>>;
 export type CheckView = {
   id: string; scanId: string; status: string; reason: string | null; message: string | null; busyRetries: number; verdict: string | null; verified: string[]; untested: string[]; at?: string | Date | null;

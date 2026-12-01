@@ -1,6 +1,6 @@
 // Numbers for the workspace overview: one row per client project, the single finding that most needs attention,
 // and the signed-in person's own quick scans. Everything is read from stored scans and human decisions; nothing is estimated.
-import { journeySummary } from './project-results.ts';
+import { journeySummary, scanEvidence } from './project-results.ts';
 import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { scanSummaryView } from './scan-summary.ts';
 import { getDb, schema } from './db/index.ts';
@@ -14,7 +14,7 @@ const RANK: Record<Sev, number> = { critical: 0, serious: 1, moderate: 2, minor:
 export type ProjectRow = {
   id: string; name: string; client: string; url: string | null;
   scanId: string | null; lastScanAt: Date | null; confirmed: number | null; waiting: number | null; running: boolean;
-  topIssue: string | null; brokenJourney: { name: string; newly: boolean } | null;   // what to look at first: the report's own first fix, and a journey that fails
+  topIssue: string | null; brokenJourney: { name: string; newly: boolean; href?: string } | null;   // what to look at first: the report's own first fix, and a journey that fails
 };
 export type Attention = {
   issueId: string | null; scanId: string; title: string; levelLabel: string; location: string; whatToChange: string;
@@ -43,7 +43,9 @@ export async function workspaceOverview(orgId: string, plan: PlanId) {
       const sv = await scanSummaryView(latest.id);
       if (sv) { row.topIssue = sv.lead?.title ?? null; row.confirmed = sv.recommended; row.waiting = sv.observations; if (sv.lead) candidates.push({ row, scan: latest, lead: sv.lead, label: sv.levelLabel ?? '', recommended: sv.recommended }); }
     }
-    { const j = (await journeySummary(p.id)).find((x) => x.newlyBroken || x.status === 'failed' || x.status === 'blocked' || x.status === 'error'); if (j) row.brokenJourney = { name: j.name, newly: j.newlyBroken }; }
+    { const j = (await journeySummary(p.id)).find((x) => x.newlyBroken || x.status === 'failed' || x.status === 'blocked' || x.status === 'error'); if (j) row.brokenJourney = { name: j.name, newly: j.newlyBroken, href: `/flows?flow=${j.id}` };
+      const found = hasFeature(plan, 'saved_flows') ? (await scanEvidence(p.id)).broken[0] : undefined;   // found by the scan, saved or not
+      if (found) row.brokenJourney = { name: found.title, newly: j?.newlyBroken ?? false, href: `/flows?journey=${encodeURIComponent(found.key)}` }; }
     rows.push(row);
   }
   // Most recent scan first; projects that were never scanned go last, alphabetically.

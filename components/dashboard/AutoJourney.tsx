@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { StepList, type Step } from '@/components/dashboard/flow-steps.tsx';
 import { cn } from '@/lib/utils.ts';
+import { stateNow } from '@/lib/journey-state.ts';
 import { JourneyRepair, type RepairJourney } from '@/components/dashboard/JourneyRepair.tsx';
 import { Coverage, isWorking, journeysOf, pendingLabel, PENDING, VERDICT, type CheckView } from '@/components/dashboard/journey-check.ts';
 
@@ -14,7 +15,7 @@ const PLACE = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and
 const sub = 'inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-ink underline underline-offset-4';
 
 /** A saved journey is one row, not two: `renderSaved` puts its schedule, runs and history inside it. `repairInSaved`: those whose newer saved run holds the fix. */
-export function AutoJourney({ check: c, refresh, openKey, renderSaved, repairInSaved, onWatched }: { check: CheckView; refresh: () => Promise<void> | void; openKey?: string | null; renderSaved?: (flowId: string) => React.ReactNode; repairInSaved?: Set<string>; onWatched?: () => void }) {
+export function AutoJourney({ check: c, refresh, openKey, renderSaved, savedRun, repairInSaved, onWatched }: { check: CheckView; refresh: () => Promise<void> | void; openKey?: string | null; renderSaved?: (flowId: string) => React.ReactNode; savedRun?: (flowId: string) => { status: string; at: string } | null; repairInSaved?: Set<string>; onWatched?: () => void }) {
   const [busy, setBusy] = React.useState<string | null>(null); const [err, setErr] = React.useState('');
   const list = journeysOf(c); const cov = c.coverage; const working = isWorking(c);
   async function watch(journeyId: string) {
@@ -32,7 +33,7 @@ export function AutoJourney({ check: c, refresh, openKey, renderSaved, repairInS
       {list.length > 0 && (
         <ul className="mt-3 divide-y divide-stone-line border-y border-stone-line" data-testid="aj-list">
           {[...list].sort((a, b) => Number(b.verdict === 'broken') - Number(a.verdict === 'broken')).map((x) => {
-            const v = x.verdict ? VERDICT[x.verdict] : null; const done = x.status === 'done'; const ext = x.journey.external; const elsewhere = !!x.savedFlow && !!repairInSaved?.has(x.savedFlow.id); const saved = x.savedFlow ? renderSaved?.(x.savedFlow.id) : null;
+            const now = stateNow({ verdict: x.verdict, checkedAt: x.finishedAt ?? c.at, repair: x.repair, run: x.savedFlow ? savedRun?.(x.savedFlow.id) : null }); const v = now.verdict ? VERDICT[now.verdict] : null; const done = x.status === 'done'; const ext = x.journey.external; const elsewhere = !!x.savedFlow && !!repairInSaved?.has(x.savedFlow.id); const saved = x.savedFlow ? renderSaved?.(x.savedFlow.id) : null;
             return (
               <li key={x.key} data-testid="aj-journey" data-key={x.key} data-status={x.status} data-verdict={x.verdict ?? ''}>
                 <details className="group" {...(openKey === x.key ? { open: true } : {})}>
@@ -40,7 +41,7 @@ export function AutoJourney({ check: c, refresh, openKey, renderSaved, repairInS
                     <ChevronRight aria-hidden className="size-4 shrink-0 text-pine-600 transition-transform group-open:rotate-90" />
                     <span className="min-w-0 flex-1 font-semibold text-ink [overflow-wrap:anywhere]" data-testid="aj-goal">{x.journey.title}</span>
                     {x.savedFlow && <span className="text-sm text-pine-600 max-sm:hidden">Saved</span>}
-                    <span data-testid={done ? 'aj-verdict' : undefined} className={cn('shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold', done ? v?.cls : PENDING)}>{done ? v?.label ?? x.verdict : pendingLabel(x.status)}</span>
+                    <span data-testid={done ? 'aj-verdict' : undefined} className={cn('shrink-0 rounded-full px-3 py-0.5 text-sm font-semibold', done ? v?.cls : PENDING)}>{done ? (now.fixed ? 'Fixed since the scan' : v?.label ?? now.verdict) : pendingLabel(x.status)}</span>
                   </summary>
                   <div className="space-y-3 pb-4 sm:pl-7">
                     {!done ? <p className="text-[15px] text-pine-700" data-testid="aj-pending" data-reason={x.reason ?? ''}>{x.status === 'skipped' ? <>Not checked. {x.message}</> : x.status === 'running' ? 'Checking now…' : 'Waiting for its turn.'}</p> : (<>

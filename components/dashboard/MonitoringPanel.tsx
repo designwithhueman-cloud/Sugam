@@ -2,12 +2,12 @@
 // Release monitoring on Journeys. Each watched journey's own row carries its last verdict, next check and Pause/Resume; this file holds that line,
 // the data both read, and the one place for incidents, their alerts and the alert address.
 import * as React from 'react';
+import { Badge } from './flow-steps.tsx';
 
 type Watch = { flowId: string; name: string; version: number | null; status: string; nextCheckAt: string | null; lastOutcome: string | null; lastCheckedAt: string | null };
 type Alert = { kind: string; status: string; attempts: number; sentAt: string | null; lastError: string | null };
 type Incident = { id: string; flowId: string; journey: string; version: number; environment: string; status: string; kind: string; kindLabel: string; releaseId: string | null; openedAt: string; failedStep: string | null; expected: string | null; observed: string | null; failures: number; inconclusiveRuns: number; recoveredAt: string | null; recoveryReleaseId: string | null; alerts: Alert[] };
 export type Monitoring = { alertAddress: string | null; watches: Watch[]; unwatched: { id: string; name: string }[]; incidents: Incident[] };
-const VERDICT: Record<string, string> = { pass: 'Works', fail: 'Failing', inconclusive: 'Could not verify' };
 const when = (s: string | null) => (s ? new Date(s).toLocaleString('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–');
 const alertText = (a: Alert) => `${a.kind === 'failure' ? 'Failure alert' : 'Recovery alert'}: ${a.status === 'sent' ? `sent ${when(a.sentAt)}` : a.status === 'failed' ? 'could not be delivered' : a.status === 'retry' ? `retrying (attempt ${a.attempts + 1})` : a.status === 'no_channel' ? 'waiting for an alert address' : 'sending'}`;
 const btn = 'min-h-10 rounded-full border border-ink px-4 text-sm font-semibold text-ink hover:bg-black/5';
@@ -20,16 +20,22 @@ export function useMonitoring(projectId: string, initial: Monitoring) {
   return { m, load, act };
 }
 
-/** One saved journey's schedule: watched (last verdict, next check, Pause or Resume) or a button to start watching. */
-export function WatchLine({ flowId, m, act }: { flowId: string; m: Monitoring; act: (flowId: string, action: string) => Promise<void> }) {
+/** Who ran it, from the run itself: the monitor (production), a release comparison (published or preview), or a person pressing Run or Verify repair. */
+const SOURCE = (env: string | null | undefined) => (env === 'production' ? 'a scheduled check' : env === 'published' || env === 'preview' ? 'a release comparison' : 'a manual run');
+
+/** One saved journey's status line: the result of its latest run (one status, one source, one time), then its schedule with Pause or Resume,
+ *  or a button to start watching. The schedule never states a result of its own, so the row cannot contradict itself. */
+export function WatchLine({ flowId, lastRun, fromScan, m, act }: { flowId: string; lastRun: { status: string; at: string; environment?: string | null } | null; fromScan?: { verdict: string | null; at: string } | null; m: Monitoring; act: (flowId: string, action: string) => Promise<void> }) {
   const w = m.watches.find((x) => x.flowId === flowId); const u = m.unwatched.find((x) => x.id === flowId);
-  if (w) return (
-    <div data-testid="watch" data-status={w.status} data-outcome={w.lastOutcome ?? ''} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <p className="text-pine-700" data-testid="watch-line">Watched · Last: {w.lastOutcome ? VERDICT[w.lastOutcome] ?? w.lastOutcome : 'not run yet'} · {w.status === 'paused' ? 'Paused' : `Next check ${when(w.nextCheckAt)}`}</p>
-      <button type="button" data-testid={w.status === 'paused' ? 'resume' : 'pause'} onClick={() => act(w.flowId, w.status === 'paused' ? 'resume' : 'pause')} className="min-h-10 font-semibold text-ink underline underline-offset-4">{w.status === 'paused' ? 'Resume' : 'Pause'}</button>
+  // Whichever is newer: the journey's own run, or the page scan that replayed it.
+  const scanNewer = !!fromScan && lastRun?.status !== 'running' && (!lastRun || +new Date(fromScan.at) > +new Date(lastRun.at));
+  const result = scanNewer ? <span><Badge s={fromScan!.verdict === 'works' ? 'passed' : fromScan!.verdict === 'broken' ? 'failed' : 'blocked'} /> in a page scan, {when(fromScan!.at)}</span> : !lastRun ? <span>Not run yet</span> : lastRun.status === 'running' ? <Badge s="running" /> : <span><Badge s={lastRun.status} /> in {SOURCE(lastRun.environment)}, {when(lastRun.at)}</span>;
+  return (
+    <div {...(w ? { 'data-testid': 'watch', 'data-status': w.status, 'data-outcome': w.lastOutcome ?? '' } : {})} className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <p className="text-pine-700" data-testid={w ? 'watch-line' : 'run-line'}>{result}{w && <> · {w.status === 'paused' ? 'Paused' : `${w.lastCheckedAt ? 'Next check' : 'First scheduled check'} ${when(w.nextCheckAt)}`}</>}</p>
+      {w && <button type="button" data-testid={w.status === 'paused' ? 'resume' : 'pause'} onClick={() => act(w.flowId, w.status === 'paused' ? 'resume' : 'pause')} className="min-h-10 font-semibold text-ink underline underline-offset-4">{w.status === 'paused' ? 'Resume' : 'Pause'}</button>}
+      {u && <button type="button" data-testid="watch-start" onClick={() => act(u.id, 'start')} className="min-h-10 font-semibold text-ink underline underline-offset-4">Watch “{u.name}”</button>}
     </div>);
-  if (u) return <button type="button" data-testid="watch-start" onClick={() => act(u.id, 'start')} className="min-h-10 text-sm font-semibold text-ink underline underline-offset-4">Watch “{u.name}”</button>;
-  return null;
 }
 
 export function AlertsPanel({ projectId, m, load, canManage }: { projectId: string; m: Monitoring; load: () => Promise<void>; canManage: boolean }) {

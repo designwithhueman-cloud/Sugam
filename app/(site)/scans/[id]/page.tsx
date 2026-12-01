@@ -1,4 +1,5 @@
 import * as React from 'react';
+import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { asc, eq } from 'drizzle-orm';
 import { getDb, schema } from '@/lib/db/index.ts';
@@ -54,10 +55,13 @@ export default async function ScanPage({ params, searchParams }: { params: Promi
   const report = await loadReport(id);
   if (!report) notFound();
   const access = !allowed ? 'anonymous' : report.locked ? 'free' : 'paid';
+  // A signed-in member's way back: the report belongs to a project.
+  const [home] = allowed && scan.projectId ? await db.select({ name: schema.projects.name, slug: schema.organizations.slug }).from(schema.projects).innerJoin(schema.organizations, eq(schema.organizations.id, schema.projects.organizationId)).where(eq(schema.projects.id, scan.projectId)) : [];
   const builders = allowed && scan.projectId ? await builderChoices(scan.projectId) : null;   // the saved tool for this project and its findings; reports with no project keep it on the device
   const Scope = ({ children }: { children: React.ReactNode }) => (builders && scan.projectId ? <BuilderScope projectId={scan.projectId} initial={builders}>{children}</BuilderScope> : <>{children}</>);
   return (
     <ScanScope value={id}><Scope>
+      {home && <nav aria-label="Back to project" className="px-5 pt-4 sm:px-10"><div className="mx-auto max-w-7xl"><Link href={`/app/${home.slug}/projects/${scan.projectId}`} className="inline-flex min-h-11 items-center gap-2 text-[15px] font-semibold text-ink underline underline-offset-4" data-testid="back-to-project">← Back to {home.name}</Link></div></nav>}
       <ReviewPage report={report} access={access} />
       {access === 'paid' && (
         <div className="px-5 pb-6 sm:px-10"><div className="mx-auto max-w-7xl"><details open={!!issue} data-testid="all-findings"><summary className="min-h-11 cursor-pointer text-xl font-semibold tracking-tight text-ink">All findings on the screenshot, exports and client link</summary><div className="mt-3"><ReportView report={report} initialIssueId={issue} /></div></details></div></div>

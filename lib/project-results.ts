@@ -5,6 +5,8 @@
 //   - "New" follows the same rule: a finding that is new only counts as new when the earlier scan could have found it.
 //   - The first completed scan of a page is a baseline: no change counts at all.
 //   - Page scores and journey verdicts are separate things and are never merged here.
+import { latestCheck, checkView } from './flows/auto.ts';
+import { stateNow, type Now } from './journey-state.ts';
 import { and, desc, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { getDb, schema } from './db/index.ts';
 import { listRuns } from './flows/service.ts';
@@ -73,15 +75,32 @@ export async function projectChanges(scanId: string): Promise<Changes | null> {
   return { state: 'compared', fromScanId: prev.id, toScanId: cur.id, fromAt: prev.completedAt, comparable: cmp.ok, reasons: cmp.reasons, ...diffFindings(a, b, cmp, outcomes) };
 }
 
+/** What the latest scan's journey check says now (a verified fix counts), by saved journey and as the journeys still broken. */
+export async function scanEvidence(projectId: string) {
+  const byFlow = new Map<string, Now>(); const broken: { key: string; title: string; at: string | Date | null | undefined }[] = [];
+  const row = await latestCheck(projectId); const view = row ? await checkView(row) : null;
+  for (const j of view?.journeys ?? []) {
+    if (j.status !== 'done') continue;
+    const now = stateNow({ verdict: j.verdict, checkedAt: j.finishedAt ?? view!.at, repair: j.repair });
+    if (j.savedFlow) byFlow.set(j.savedFlow.id, now);
+    if (now.verdict === 'broken') broken.push({ key: j.key, title: j.journey.title, at: now.at });
+  }
+  return { byFlow, broken };
+}
+
 export type JourneyRow = { id: string; name: string; status: 'passed' | 'failed' | 'blocked' | 'error' | 'running' | 'never'; at: Date | null; newlyBroken: boolean };
 /** Each saved journey's latest ordinary run. A comparison's two halves are not runs of the journey itself. */
 export async function journeySummary(projectId: string): Promise<JourneyRow[]> {
-  const db = await getDb(); const flows = await db.select().from(schema.flows).where(eq(schema.flows.projectId, projectId)); const out: JourneyRow[] = [];
+  const db = await getDb(); const flows = await db.select().from(schema.flows).where(eq(schema.flows.projectId, projectId)); const out: JourneyRow[] = []; const scanned = await scanEvidence(projectId);
   for (const f of flows) {
     const runs = await listRuns(f.id); const last = runs[0]; const done = runs.filter((r) => r.status !== 'running');
     const st = (last?.status ?? 'never') as JourneyRow['status'];
     const before = done.length > 1 && last?.status !== 'running' ? done[1] : done.find((r) => r.id !== last?.id);
-    out.push({ id: f.id, name: f.name, status: ['passed', 'failed', 'blocked', 'error', 'running'].includes(st) ? st : 'never', at: last ? last.finishedAt ?? last.startedAt : null, newlyBroken: (st === 'failed') && before?.status === 'passed' });
+    const at = last ? last.finishedAt ?? last.startedAt : null; const own = ['passed', 'failed', 'blocked', 'error', 'running'].includes(st) ? st : 'never';
+    // The latest page scan replays journeys too; when that (or a verified fix) is newer than the journey's own last run, it is what is true now.
+    const ev = scanned.byFlow.get(f.id); const newer = !!ev && own !== 'running' && (!at || +new Date(ev.at!) > +new Date(at));
+    const status = newer ? (ev!.verdict === 'works' ? 'passed' : ev!.verdict === 'broken' ? 'failed' : 'blocked') : own;
+    out.push({ id: f.id, name: f.name, status, at: newer ? new Date(ev!.at!) : at, newlyBroken: !newer && (st === 'failed') && before?.status === 'passed' });
   }
   return out.sort((a, b) => Number(b.newlyBroken) - Number(a.newlyBroken) || a.name.localeCompare(b.name));
 }

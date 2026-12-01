@@ -33,36 +33,46 @@ export function ScoreCard({ score, reason, delta, scopeChanged, contributing, ch
 
 const row = 'group flex min-h-16 items-center gap-3 rounded-xl border border-stone-line bg-white px-3 py-2 hover:border-pine-500';
 
-export function Categories({ summary, scanId, base, security }: { summary: PageSummary; scanId: string; base: string; security: { state: string; action: string; tone: string } | null }) {
+export function Categories({ summary, scanId, base, security }: { summary: PageSummary; scanId: string; base: string; security: { state: string; action: string; tone: string; clear?: boolean } | null }) {
   const cats = [...summary.categories].sort((a, b) => Number(a.score == null) - Number(b.score == null) || (a.score ?? 0) - (b.score ?? 0) || b.fixes - a.fixes);
+  // Only what needs a decision shows. A category with nothing to fix is one line away, and "not scored" is never counted as clean.
+  const needs = cats.filter((c) => c.fixes > 0 || (c.score != null && c.score < 100)); const rest = cats.filter((c) => !needs.includes(c));
+  const full = rest.filter((c) => c.score === 100).length; const unscored = rest.length - full;
+  const tile = (c: (typeof cats)[number]) => { const Icon = ICON[c.boardLabel] ?? Gauge; const t = c.score != null ? tone(c.score) : null; return (
+    <li key={c.code} data-testid="category" data-score={c.score ?? ''}>
+      <Link href={`/scans/${scanId}?category=${encodeURIComponent(c.boardLabel)}`} className={row}>
+        <Icon aria-hidden className="size-5 shrink-0 text-pine-600" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center justify-between gap-x-3 gap-y-1 max-sm:flex-col max-sm:items-start">
+            <span className="font-semibold text-ink">{c.boardLabel}</span>
+            <span className="flex items-center gap-3">
+              <span className={cn('rounded-full px-2.5 py-0.5 text-sm font-semibold tabular-nums', t?.chip ?? 'bg-[#f1f0ec] text-ink')}>{c.score != null ? `${c.score}/100` : 'Not scored'}</span>
+              <span className="w-14 text-sm text-pine-700">{c.fixes} fix{c.fixes === 1 ? '' : 'es'}</span>
+            </span>
+          </span>
+          <span aria-hidden className="mt-1.5 block h-1.5 rounded-full bg-[#e7e4dc]">{t && <span className="block h-1.5 rounded-full" style={{ width: `${c.score}%`, background: t.bar }} />}</span>
+        </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-pine-600" />
+      </Link></li>); };
+  const securityTile = security && (
+    <li data-testid="category-security">
+      <Link href={`${base}/page-security#security`} className={row}>
+        <Lock aria-hidden className="size-5 shrink-0 text-pine-600" />
+        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2"><span className="font-semibold text-ink">Security checks</span><span className="flex items-center gap-3"><span className={cn('rounded-full px-2.5 py-0.5 text-sm font-semibold', security.tone)}>{security.state}</span><span className="text-sm text-pine-700">{security.action}</span></span></span>
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-pine-600" />
+      </Link></li>);
+  const showSecurity = !!security && !security.clear;
   return (
     <section aria-labelledby="cat-h" data-testid="categories" className="mt-4 rounded-2xl border border-stone-line bg-white p-3 sm:p-4">
-      <h2 id="cat-h" className="mb-2 px-1 text-xl font-semibold tracking-tight text-ink">Categories</h2>
-      <ul className="grid gap-2 md:grid-cols-2">
-        {cats.map((c) => { const Icon = ICON[c.boardLabel] ?? Gauge; const t = c.score != null ? tone(c.score) : null; return (
-          <li key={c.code} data-testid="category" data-score={c.score ?? ''}>
-            <Link href={`/scans/${scanId}?category=${encodeURIComponent(c.boardLabel)}`} className={row}>
-              <Icon aria-hidden className="size-5 shrink-0 text-pine-600" />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center justify-between gap-x-3 gap-y-1 max-sm:flex-col max-sm:items-start">
-                  <span className="font-semibold text-ink">{c.boardLabel}</span>
-                  <span className="flex items-center gap-3">
-                    <span className={cn('rounded-full px-2.5 py-0.5 text-sm font-semibold tabular-nums', t?.chip ?? 'bg-[#f1f0ec] text-ink')}>{c.score != null ? `${c.score}/100` : 'Not scored'}</span>
-                    <span className="w-14 text-sm text-pine-700">{c.fixes} fix{c.fixes === 1 ? '' : 'es'}</span>
-                  </span>
-                </span>
-                <span aria-hidden className="mt-1.5 block h-1.5 rounded-full bg-[#e7e4dc]">{t && <span className="block h-1.5 rounded-full" style={{ width: `${c.score}%`, background: t.bar }} />}</span>
-              </span>
-              <ChevronRight aria-hidden className="size-4 shrink-0 text-pine-600" />
-            </Link></li>); })}
-        {security && (
-          <li data-testid="category-security">
-            <Link href={`${base}/page-security#security`} className={row}>
-              <Lock aria-hidden className="size-5 shrink-0 text-pine-600" />
-              <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2"><span className="font-semibold text-ink">Security checks</span><span className="flex items-center gap-3"><span className={cn('rounded-full px-2.5 py-0.5 text-sm font-semibold', security.tone)}>{security.state}</span><span className="text-sm text-pine-700">{security.action}</span></span></span>
-              <ChevronRight aria-hidden className="size-4 shrink-0 text-pine-600" />
-            </Link></li>)}
-      </ul>
+      <h2 id="cat-h" className="mb-2 px-1 text-xl font-semibold tracking-tight text-ink">{needs.length ? 'Categories to fix' : 'Categories'}</h2>
+      {(needs.length > 0 || showSecurity) && <ul className="grid gap-2 md:grid-cols-2">{needs.map(tile)}{showSecurity && securityTile}</ul>}
+      {(rest.length > 0 || (security && !showSecurity)) && (
+        <details className="group/c mt-1" data-testid="categories-rest">
+          <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-2 px-1 text-[15px] font-semibold text-ink [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-pine-600 transition-transform group-open/c:rotate-90" />{rest.length} with nothing to fix
+            <span className="font-normal text-pine-600">{[full && `${full} scored 100`, unscored && `${unscored} not scored`].filter(Boolean).join(' · ')}</span></summary>
+          <ul className="grid gap-2 md:grid-cols-2">{rest.map(tile)}{security && !showSecurity && securityTile}</ul>
+        </details>)}
     </section>
   );
 }

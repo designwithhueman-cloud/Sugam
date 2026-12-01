@@ -87,12 +87,12 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
   const top = items.find((i) => i.level !== 'review') ?? null;
   const [readiness, changes, journeys, states, autoRow] = await Promise.all([loadReadiness(p, org, plan), s.latest ? projectChanges(s.latest.id) : null, journeySummary(p.id), scanStates(p.id), latestCheck(p.id)]);
   const auto = autoRow ? await checkView(autoRow) : null;   // the journey check of the latest scan, found and replayed on its own
-  let security: { state: string; action: string; tone: string } | null = null;
+  let security: { state: string; action: string; tone: string; clear?: boolean } | null = null;
   if (hasFeature(plan, 'exposure_checks')) {
     const [verified, runs] = await Promise.all([isVerified(p.id, originOf(p.liveUrl)), latestRuns(p.id, 1)]);
     const v = runs[0] ? verdict(runs[0].results) : null;
     security = !v ? { state: 'Not checked', action: verified ? 'Run checks' : 'Verify ownership', tone: 'bg-[#ece6ff] text-[#35197a]' }
-      : v.level === 'ok' ? { state: 'No problems found', action: 'View', tone: 'bg-[#e8f7c9] text-[#33510a]' }
+      : v.level === 'ok' ? { state: 'No problems found', action: 'View', tone: 'bg-[#e8f7c9] text-[#33510a]', clear: true }
       : v.level === 'partial' ? { state: 'Partly checked', action: verified ? 'View' : 'Verify ownership', tone: 'bg-[#ffecc7] text-[#6b3b00]' }
       : { state: 'Problems found', action: 'View', tone: 'bg-[#fde0e0] text-[#8a1c14]' };
   }
@@ -122,9 +122,10 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
           <Link href={`${base}/scanner`} className={cn(btnPrimary, 'mt-4')}>Run the first scan<ArrowRight aria-hidden className="size-4" /></Link>
         </Panel>)}
 
-      <OverviewLive key={auto?.id ?? 'none'} base={base} initial={auto ? JSON.parse(JSON.stringify(auto)) : null} saved={journeys.map((j) => ({ id: j.id, name: j.name, status: j.status, newlyBroken: j.newlyBroken }))} scanned={!!view}
+      <OverviewLive key={auto?.id ?? 'none'} base={base} initial={auto ? JSON.parse(JSON.stringify(auto)) : null} saved={journeys.map((j) => ({ id: j.id, name: j.name, status: j.status, newlyBroken: j.newlyBroken, at: j.at ? new Date(j.at).toISOString() : null }))} scanned={!!view}
         observations={view?.board.totals.review ?? 0}
-        finding={top && s.latest ? { title: top.title, where: top.location, level: LEVELS[top.level].label, href: `/scans/${s.latest.id}${top.issueId ? `?issue=${top.issueId}` : ''}` } : null}
+        fixCount={items.filter((i) => i.level !== 'review').length}
+        finding={top && s.latest ? { title: top.title, where: top.location, level: LEVELS[top.level].label, why: top.sentence && !top.sentence.startsWith(top.title.replace(/\.$/, '')) ? top.sentence : '', href: `/scans/${s.latest.id}${top.issueId ? `?issue=${top.issueId}` : ''}` } : null}
         head={s.latest && view ? <ScoreCard score={s.score?.score ?? null} reason={s.score?.reason ?? null} delta={s.change?.delta ?? null} scopeChanged={!!(s.change as { scopeChanged?: boolean } | null)?.scopeChanged} contributing={report?.pageSummary?.contributing ?? null} changes={changes} base={base} readiness={readiness} when={<>scanned <DayDate date={s.latest.completedAt!} lower /></>} /> : null}>
         {s.latest && report?.pageSummary ? <Categories summary={report.pageSummary} scanId={s.latest.id} base={base} security={security} /> : null}
       </OverviewLive>

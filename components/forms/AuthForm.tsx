@@ -33,7 +33,7 @@ export function AuthForm({ mode, next, providers = [], error }: { mode: 'login' 
   return (
     <div className="mx-auto w-full max-w-md rounded-[2rem] border border-black/10 bg-white p-7 shadow-[0_18px_40px_-26px_rgba(0,0,0,0.3)] sm:p-9">
       <h1 className="text-3xl font-semibold tracking-[-0.025em] text-ink">{signup ? 'Create your free account' : 'Welcome back'}</h1>
-      <p className="mt-2 text-lg leading-snug text-neutral-800">{signup ? 'Keep your scan history and see every issue type, not just the top few.' : 'Pick up where you left off.'}</p>
+      <p className="mt-2 text-lg leading-snug text-neutral-800">{signup ? 'Keep your report and scan history, and open one fix written for your builder.' : 'Pick up where you left off.'}</p>
 
       <p id="auth-error" ref={err} tabIndex={-1} role="alert" className="mt-5 rounded-2xl bg-[#fde0dc] px-4 py-3 text-base font-medium text-[#7a1710]" hidden={!message}>{message}</p>
 

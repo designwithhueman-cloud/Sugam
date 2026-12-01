@@ -24,7 +24,7 @@ export default async function Overview({ params }: { params: Promise<{ org: stri
   return (
     <main id="main" className="mx-auto w-full max-w-[76rem] px-4 pb-16 pt-5 sm:px-6 lg:px-10 lg:pt-8">
       <PageHead crumbs={[{ label: a.org.name }]} current="Overview" title={a.org.plan === 'agency' ? 'Agency overview' : 'Overview'}>
-        <NewScan root={root} projects={rows} />
+        <NewScan root={root} projects={rows} quiet={!!attention || rows.some((r) => r.brokenJourney)} />
       </PageHead>
 
       {rows.length === 0 && quick.total === 0 && (
@@ -34,7 +34,8 @@ export default async function Overview({ params }: { params: Promise<{ org: stri
           <ScanBar idPrefix="home" where="from your dashboard" align="start" terms={false} org={org} />
         </Panel>)}
 
-      <NeedsAttention root={root} attention={attention} rows={rows} />
+      {/* A task visitors cannot finish outranks a page finding. */}
+      {rows.some((r) => r.brokenJourney) ? <BrokenJourney root={root} rows={rows.filter((r) => r.brokenJourney)} /> : <NeedsAttention root={root} attention={attention} rows={rows} />}
 
       <Panel aria-labelledby="projects-h" className="mt-6 px-4 pb-2 pt-5 sm:px-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -65,17 +66,31 @@ export default async function Overview({ params }: { params: Promise<{ org: stri
 }
 
 // One primary action. With projects, it asks which project to scan (each project's page has the scanner); a quick scan is always an option.
-function NewScan({ root, projects }: { root: string; projects: ProjectRow[] }) {
+function NewScan({ root, projects, quiet }: { root: string; projects: ProjectRow[]; quiet: boolean }) {   // quiet: the page already has its one primary action
   if (!projects.length) return <Link href="/website-accessibility-checker" className={btnPrimary}><Plus aria-hidden className="size-5" />New scan</Link>;
   return (
     <details className="group relative">
-      <summary className={cn(btnPrimary, 'cursor-pointer list-none [&::-webkit-details-marker]:hidden')}><Plus aria-hidden className="size-5" />New scan<ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" /></summary>
+      <summary className={cn(quiet ? btnOutline : btnPrimary, 'cursor-pointer list-none [&::-webkit-details-marker]:hidden')}><Plus aria-hidden className="size-5" />New scan<ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" /></summary>
       <div className="absolute right-0 z-20 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-stone-line bg-white p-1.5 shadow-[0_16px_40px_-16px_rgba(17,17,17,.3)]">
         <p className="px-2.5 pb-1 pt-1.5 text-xs font-semibold text-pine-600">Scan a client project</p>
         <ul>{projects.map((p) => <li key={p.id}><Link href={`${root}/projects/${p.id}`} className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-sm text-ink hover:bg-pine-100"><Layers aria-hidden className="size-4 shrink-0 text-pine-600" /><span className="min-w-0 flex-1 truncate"><b className="font-semibold">{p.name}</b> <span className="text-pine-600">· {p.client}</span></span></Link></li>)}</ul>
         <Link href="/website-accessibility-checker" className="mt-1 flex min-h-11 items-center gap-2.5 rounded-lg border-t border-stone-line px-2.5 text-sm text-ink hover:bg-pine-100"><Globe aria-hidden className="size-4 shrink-0 text-pine-600" /><span><b className="font-semibold">Quick scan</b> <span className="text-pine-600">· any single page</span></span></Link>
       </div>
     </details>
+  );
+}
+
+function BrokenJourney({ root, rows }: { root: string; rows: ProjectRow[] }) {
+  const r = rows[0]; const j = r.brokenJourney!;
+  return (
+    <section aria-labelledby="attention-h" data-testid="attention-journey" className="flex flex-wrap items-center gap-x-5 gap-y-4 rounded-2xl border border-[#f4c4c0] bg-[#fdebec] p-5 sm:p-7">
+      <div className="min-w-0 flex-1 basis-64">
+        <p className="text-sm font-semibold text-[#8a1c14]">Needs attention · {r.name}</p>
+        <h2 id="attention-h" className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-ink [overflow-wrap:anywhere]">Visitors can’t finish “{j.name}”</h2>
+        {rows.length > 1 && <p className="mt-1 text-[15px] text-ink">{rows.length - 1} more project{rows.length === 2 ? ' has' : 's have'} a broken journey.</p>}
+      </div>
+      <Link href={`${root}/projects/${r.id}${j.href ?? '/flows'}`} className={btnPrimary}>View failed step<ArrowRight aria-hidden className="size-4" /></Link>
+    </section>
   );
 }
 

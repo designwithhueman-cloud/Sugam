@@ -21,7 +21,7 @@ export default async function Flows({ params, searchParams }: { params: Promise<
   const [o] = await (await getDb()).select({ plan: schema.organizations.plan }).from(schema.organizations).where(eq(schema.organizations.id, pa.project.organizationId));
   const allowed = hasFeature(o?.plan ?? 'free', 'saved_flows');
   const list = allowed ? await listFlows(projectId) : []; const proposals = (await pendingProposals(list.map((f) => f.id))).map((x) => ({ id: x.id, flowId: x.flowId, kind: x.kind, reason: x.reason }));
-  const flows = list.map((f) => ({ id: f.id, name: f.name, version: f.version, steps: ((f.definition as { steps?: unknown[] }).steps ?? []).length, startUrl: String((f.definition as { startUrl?: string }).startUrl ?? ''), success: successOf(f.definition as never), handoff: handoffNoun(f.journeyKey), lastRun: f.lastRun ? { status: f.lastRun.status, at: f.lastRun.startedAt.toISOString() } : null }));
+  const flows = list.map((f) => ({ id: f.id, name: f.name, version: f.version, steps: ((f.definition as { steps?: unknown[] }).steps ?? []).length, startUrl: String((f.definition as { startUrl?: string }).startUrl ?? ''), success: successOf(f.definition as never), handoff: handoffNoun(f.journeyKey), lastRun: f.lastRun ? { status: f.lastRun.status, at: f.lastRun.startedAt.toISOString(), environment: f.lastRun.environment } : null }));
   const monitoring = allowed ? JSON.parse(JSON.stringify(await monitoringView(projectId))) : null;
   const autoRow = allowed ? await latestCheck(projectId) : null; const autoView = autoRow ? await checkView(autoRow) : null;
   return (
