@@ -39,3 +39,6 @@ A site that **reads** by `POST` (GraphQL, tRPC, Supabase RPC, server actions, se
 - No change in any main-action outcome. The click list refused one real action: BBC News "Subscribe" (desktop).
 - Loading time: per-site median ratio 1.01 (5 sites more than 20% slower, 5 more than 20% faster), so no consistent effect.
 - Old Lighthouse setup against the new one, 3 runs each on 5 sites: LCP, FCP and layout shift about equal; total blocking time about 50 ms higher on two small pages; one news site's LCP about 350 ms higher (across the 4,000 ms "poor" line).
+
+## Closing a browser
+A page's last request can be made while its browser is already shutting down (a beacon fired at load, a keepalive fetch). The guard refuses a request in a handler that takes a moment, so closing a guarded browser or context first waits for refusals in flight and switches the network off, then closes. Without that, 9 of 12 runs that closed straight after a page loaded let the page's request out (found by the probe page on 1 December; `test/network-guard.mjs` now runs journey finding and replay twelve times against it).
