@@ -133,7 +133,7 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
   const inScan = new Set(list.map((x) => x.savedFlow?.id).filter((id): id is string => !!id && rows.some((r) => r.id === id)));
   const others = rows.length - inScan.size;
   // A saved journey the latest scan just checked has been run, even before its own first run: say what the scan found.
-  const fromScan = (id: string) => { const x = list.find((y) => y.savedFlow?.id === id && y.status === 'done'); return x ? { verdict: stateNow({ verdict: x.verdict, checkedAt: x.finishedAt ?? check?.at, repair: x.repair }).verdict, at: String(x.finishedAt ?? check?.at ?? '') } : null; };
+  const fromScan = (id: string) => { const x = list.find((y) => y.savedFlow?.id === id && y.status === 'done'); const now = x ? stateNow({ verdict: x.verdict, checkedAt: x.finishedAt ?? check?.at, repair: x.repair }) : null; return now ? { verdict: now.verdict, source: now.source, at: String(now.at ?? '') } : null; };
   // One saved journey: its schedule and buttons, and behind them its last result, comparisons and (when its own run is the newest failure) the fix.
   const flowBody = (f: Row, nested = false) => { const r = runs[f.id]; const failing = f.lastRun?.status === 'failed' && !!fixes[f.id]?.failure && !fixInCheck.has(f.id); return (<>
 

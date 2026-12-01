@@ -25,11 +25,11 @@ const SOURCE = (env: string | null | undefined) => (env === 'production' ? 'a sc
 
 /** One saved journey's status line: the result of its latest run (one status, one source, one time), then its schedule with Pause or Resume,
  *  or a button to start watching. The schedule never states a result of its own, so the row cannot contradict itself. */
-export function WatchLine({ flowId, lastRun, fromScan, m, act }: { flowId: string; lastRun: { status: string; at: string; environment?: string | null } | null; fromScan?: { verdict: string | null; at: string } | null; m: Monitoring; act: (flowId: string, action: string) => Promise<void> }) {
+export function WatchLine({ flowId, lastRun, fromScan, m, act }: { flowId: string; lastRun: { status: string; at: string; environment?: string | null } | null; fromScan?: { verdict: string | null; source: string; at: string } | null; m: Monitoring; act: (flowId: string, action: string) => Promise<void> }) {
   const w = m.watches.find((x) => x.flowId === flowId); const u = m.unwatched.find((x) => x.id === flowId);
   // Whichever is newer: the journey's own run, or the page scan that replayed it.
   const scanNewer = !!fromScan && lastRun?.status !== 'running' && (!lastRun || +new Date(fromScan.at) > +new Date(lastRun.at));
-  const result = scanNewer ? <span><Badge s={fromScan!.verdict === 'works' ? 'passed' : fromScan!.verdict === 'broken' ? 'failed' : 'blocked'} /> in a page scan, {when(fromScan!.at)}</span> : !lastRun ? <span>Not run yet</span> : lastRun.status === 'running' ? <Badge s="running" /> : <span><Badge s={lastRun.status} /> in {SOURCE(lastRun.environment)}, {when(lastRun.at)}</span>;
+  const result = scanNewer ? <span><Badge s={fromScan!.verdict === 'works' ? 'passed' : fromScan!.verdict === 'broken' ? 'failed' : 'blocked'} /> in {fromScan!.source === 'fix' ? 'a verified fix' : 'a page scan'}, {when(fromScan!.at)}</span> : !lastRun ? <span>Not run yet</span> : lastRun.status === 'running' ? <Badge s="running" /> : <span><Badge s={lastRun.status} /> in {SOURCE(lastRun.environment)}, {when(lastRun.at)}</span>;
   return (
     <div {...(w ? { 'data-testid': 'watch', 'data-status': w.status, 'data-outcome': w.lastOutcome ?? '' } : {})} className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <p className="text-pine-700" data-testid={w ? 'watch-line' : 'run-line'}>{result}{w && <> · {w.status === 'paused' ? 'Paused' : `${w.lastCheckedAt ? 'Next check' : 'First scheduled check'} ${when(w.nextCheckAt)}`}</>}</p>

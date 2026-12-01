@@ -155,6 +155,8 @@ const resG = cardE.locator('[data-testid=aj-repair-result][data-outcome=fixed_cl
 check('fixed properly: "Target fixed" and "Adjacent journey still works: Contact"', /Target fixed/.test(await cardE.getByTestId('aj-target-result').innerText()) && /Adjacent journey still works: Contact/.test(await cardE.getByTestId('aj-adjacent-result').innerText()) && /Fixed\./.test(await cardE.getByTestId('aj-repair-message').innerText()), await resG.innerText());
 check('both journeys passed first time, so each ran once', w5.runs - w4.runs === 2, `runs +${w5.runs - w4.runs}`);
 check('after a clean verification the row says it is fixed since the scan; the scan’s own verdict stays on record, with the proof under it', (await cardE.getByTestId('aj-verdict').innerText()) === 'Fixed since the scan' && (await cardE.getAttribute('data-verdict')) === 'broken', await cardE.getByTestId('aj-verdict').innerText());
+{ const line = (await cardE.getByTestId('watch-line').innerText()).replace(/\s+/g, ' ');
+  check('the saved journey’s line names what proved it: the verified fix, not the page scan', !/Passed in a page scan/.test(line), line); }
 { const O = await C.ctx.newPage(); await O.goto(projC); const jr = O.getByTestId('journeys-summary'); await jr.waitFor({ timeout: 60000 }); const top = (await O.getByTestId('top-problem').innerText()).replace(/\s+/g, ' ');
   check('Overview after the verified fix: it no longer says visitors cannot finish Pricing', !/finish .{0,3}See pricing|Pricing.{0,20}(failing|broken)/i.test(top), top.slice(0, 160));
   await O.close(); }
