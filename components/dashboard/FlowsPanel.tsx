@@ -140,7 +140,7 @@ export function FlowsPanel({ projectId, canDelete, initial, initialProposals = [
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 flex-1 basis-60"><p className={nested ? 'truncate sr-only' : 'truncate font-semibold text-ink'}>{f.name}{f.version > 1 && <span data-testid="flow-version" className="ml-2 text-xs font-normal text-slate-600">version {f.version}</span>}</p>
                   {f.handoff && <p data-testid="handoff-status" className="text-sm text-slate-700"><span className="font-medium">{!f.lastRun ? `${f.handoff} link not checked yet` : f.lastRun.status === 'passed' ? `${f.handoff} link verified` : f.lastRun.status === 'running' ? `${f.handoff} link being checked` : `${f.handoff} link not verified`}</span> · {f.handoff} completion untested</p>}
-                  <WatchLine flowId={f.id} lastRun={f.lastRun} fromScan={fromScan(f.id)} m={mon.m} act={mon.act} /></div>
+                  <WatchLine flowId={f.id} lastRun={f.lastRun} fromScan={fromScan(f.id)} m={mon.m} act={mon.act} failed={mon.failed} /></div>
                 <div className="flex flex-wrap items-center gap-2">
                   {failing && open !== f.id && <Button size="sm" data-testid="flow-fix-open" onClick={() => show(f.id)}>Why and how to fix</Button>}
                   <Button size="sm" variant="outline" onClick={() => show(f.id)} aria-expanded={open === f.id}>{open === f.id ? 'Hide result' : 'Last result'}</Button>

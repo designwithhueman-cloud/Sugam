@@ -16,8 +16,14 @@ export function useMonitoring(projectId: string, initial: Monitoring) {
   const [m, setM] = React.useState<Monitoring>(initial);
   const load = React.useCallback(async () => { const r = await fetch(`/api/projects/${projectId}/monitoring`).then((x) => x.json()).catch(() => null); if (r?.watches) setM(r); }, [projectId]);
   React.useEffect(() => { const t = setInterval(load, 4000); return () => clearInterval(t); }, [load]);
-  const act = async (flowId: string, action: string) => { await fetch(`/api/flows/${flowId}/watch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) }); await load(); };
-  return { m, load, act };
+  const [failed, setFailed] = React.useState<{ flowId: string; message: string } | null>(null);
+  const act = async (flowId: string, action: string) => {
+    setFailed(null);
+    const r = await fetch(`/api/flows/${flowId}/watch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) }).catch(() => null);
+    if (!r?.ok) { const j = (await r?.json().catch(() => null)) as { message?: string } | null; setFailed({ flowId, message: j?.message ?? `Could not ${action === 'start' ? 'start watching' : action} this journey. Nothing changed; try again.` }); }
+    await load();
+  };
+  return { m, load, act, failed };
 }
 
 /** Who ran it, from the run itself: the monitor (production), a release comparison (published or preview), or a person pressing Run or Verify repair. */
@@ -25,7 +31,7 @@ const SOURCE = (env: string | null | undefined) => (env === 'production' ? 'a sc
 
 /** One saved journey's status line: the result of its latest run (one status, one source, one time), then its schedule with Pause or Resume,
  *  or a button to start watching. The schedule never states a result of its own, so the row cannot contradict itself. */
-export function WatchLine({ flowId, lastRun, fromScan, m, act }: { flowId: string; lastRun: { status: string; at: string; environment?: string | null } | null; fromScan?: { verdict: string | null; source: string; at: string } | null; m: Monitoring; act: (flowId: string, action: string) => Promise<void> }) {
+export function WatchLine({ flowId, lastRun, fromScan, m, act, failed }: { failed?: { flowId: string; message: string } | null; flowId: string; lastRun: { status: string; at: string; environment?: string | null } | null; fromScan?: { verdict: string | null; source: string; at: string } | null; m: Monitoring; act: (flowId: string, action: string) => Promise<void> }) {
   const w = m.watches.find((x) => x.flowId === flowId); const u = m.unwatched.find((x) => x.id === flowId);
   // Whichever is newer: the journey's own run, or the page scan that replayed it.
   const scanNewer = !!fromScan && lastRun?.status !== 'running' && (!lastRun || +new Date(fromScan.at) > +new Date(lastRun.at));
@@ -35,6 +41,7 @@ export function WatchLine({ flowId, lastRun, fromScan, m, act }: { flowId: strin
       <p className="text-pine-700" data-testid={w ? 'watch-line' : 'run-line'}>{result}{w && <> · {w.status === 'paused' ? 'Paused' : `${w.lastCheckedAt ? 'Next check' : 'First scheduled check'} ${when(w.nextCheckAt)}`}</>}</p>
       {w && <button type="button" data-testid={w.status === 'paused' ? 'resume' : 'pause'} onClick={() => act(w.flowId, w.status === 'paused' ? 'resume' : 'pause')} className="min-h-10 font-semibold text-ink underline underline-offset-4">{w.status === 'paused' ? 'Resume' : 'Pause'}</button>}
       {u && <button type="button" data-testid="watch-start" onClick={() => act(u.id, 'start')} className="min-h-10 font-semibold text-ink underline underline-offset-4">Watch “{u.name}”</button>}
+      {failed && [flowId, w?.flowId, u?.id].includes(failed.flowId) && <p role="alert" data-testid="watch-failed" className="w-full font-semibold text-[#7a1f0b]">{failed.message}</p>}
     </div>);
 }
 
