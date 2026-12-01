@@ -13,6 +13,8 @@ import { redactText, redactDeep } from '../../lib/security/redact.ts';   // ever
 const TOKEN = process.env.WORKER_TOKEN ?? '';
 if (TOKEN.length < 16) { console.error('WORKER_TOKEN must be set (at least 16 characters). Refusing to start.'); process.exit(1); }
 const PORT = Number(process.env.PORT || 8080), MAX_BODY = Number(process.env.WORKER_MAX_BODY || 65536), MAX_JOBS = Number(process.env.WORKER_MAX_JOBS || 1);
+// This machine only, unless told otherwise. The container image sets WORKER_HOST=0.0.0.0: inside Docker the port must be reachable by the app, and the compose file decides who else sees it.
+const HOST = process.env.WORKER_HOST || '127.0.0.1';
 const SOFT_MS = Number(process.env.WORKER_JOB_TIMEOUT_MS || 60000), HARD_MS = SOFT_MS + 15000;
 const digest = (s: string) => crypto.createHash('sha256').update(s).digest();
 const authorised = (h: string | undefined) => { const m = /^Bearer (.+)$/.exec(h ?? ''); return !!m && crypto.timingSafeEqual(digest(m[1]), digest(TOKEN)); };
@@ -51,4 +53,4 @@ http.createServer(async (req, res) => {
       if (!res.writableEnded) send(res, 422, { error: redactText((e as Error).message.split('\n')[0].slice(0, 200)) });   // e.g. a private start address
     } finally { clearTimeout(hard); running--; }
   } catch { if (!res.headersSent) send(res, 500, { error: 'Internal error.' }); }
-}).listen(PORT, () => console.log(`browser worker listening on ${PORT} (job limit ${MAX_JOBS}, soft ${SOFT_MS}ms, hard ${HARD_MS}ms)`));
+}).listen(PORT, HOST, () => console.log(`browser worker listening on ${HOST}:${PORT} (job limit ${MAX_JOBS}, soft ${SOFT_MS}ms, hard ${HARD_MS}ms)`));
