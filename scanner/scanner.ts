@@ -17,7 +17,7 @@ import { STANDARDS, type StandardId } from '../lib/standards.ts';
 import { checkUrl, BlockedUrlError } from '../lib/net/guard.ts';
 import { withMaskedPage, noticeShot } from './mask-screenshot.ts';
 import { createGuard, guardContext, blockedSentence, type NetworkGuard } from './network-guard.ts';
-import { redactDeep, redactScanOutput } from '../lib/security/redact.ts';
+import { redactDeep, redactScanOutput, assertMaskable } from '../lib/security/redact.ts';
 import { probeActions, runWorkflow, type ActionProbe, type Candidate, type Classification, type Measurement } from './avara.ts';
 
 /** A blocker confirmed by the 320px main-action probe while the scan is still running: the action is unusable because a fixed or sticky
@@ -385,7 +385,7 @@ export async function scanUrl(url: string, standard: StandardId, onProgress?: (s
     };
     onProgress?.('Opening your page on desktop and a phone', 10, stages);
     // The first confirmed blocker wins, whichever phone width finds it first.
-    let blockerSent = false; const once = opts.onBlocker ? (b: EarlyBlocker) => { if (blockerSent) return; blockerSent = true; opts.onBlocker!(b); } : undefined;
+    let blockerSent = false; const once = opts.onBlocker ? (b: EarlyBlocker) => { if (blockerSent) return; try { assertMaskable(); } catch { return; } blockerSent = true; opts.onBlocker!(b); } : undefined;
     const narrowRun = runNarrow(guard, browser, proxy.url, url, opts.goal ?? null, limitations, once).then((n) => n, (e: Error) => { limitations.push(`The 320px pass did not complete: ${e.message.split('\n')[0]}`); return null; });
     const settled = await Promise.allSettled(VIEWPORTS.map(async (vp) => { const r = await runViewport(guard, browser, proxy.url, url, vp, standard, limitations, opts.goal ?? null, once, stageOf(vp)); stageOf(vp)('done'); return r; }));
     const narrow = await narrowRun;
@@ -413,7 +413,12 @@ export async function scanUrl(url: string, standard: StandardId, onProgress?: (s
       catch (e) { analyzers.performance = { status: 'failed', message: `Lighthouse did not complete: ${(e as Error).message.split('\n')[0].slice(0, 160)}` }; limitations.push('The performance check did not complete, so this report has no performance findings.'); }
     }
     if (guard.requests || guard.websockets) limitations.push(blockedSentence(guard));
-    return redactScanOutput({ url, finalUrl, title, standard, guard: { requests: guard.requests, websockets: guard.websockets, byMethod: guard.byMethod }, engine: { axe: axeVersion, browser: `Chrome ${browser.version()}`, viewports: [...VIEWPORTS.map((v) => `${v.name} ${v.width}x${v.height}`), ...(narrow ? [`narrow ${NARROW.width}x${NARROW.height}`] : [])] }, viewports: out, limitations, perf, analyzers, goal: opts.goal ?? null, narrow  });
+    try {
+      return redactScanOutput({ url, finalUrl, title, standard, guard: { requests: guard.requests, websockets: guard.websockets, byMethod: guard.byMethod }, engine: { axe: axeVersion, browser: `Chrome ${browser.version()}`, viewports: [...VIEWPORTS.map((v) => `${v.name} ${v.width}x${v.height}`), ...(narrow ? [`narrow ${NARROW.width}x${NARROW.height}`] : [])] }, viewports: out, limitations, perf, analyzers, goal: opts.goal ?? null, narrow  });
+    } catch (e) {
+      if (e instanceof ScanError) throw e;
+      throw new ScanError('redaction_failed', 'The page could not be masked, so nothing was kept. Please try again.');   // fail closed
+    }
   } finally {
     await browser.close().catch(() => {});
     await proxy.close();
