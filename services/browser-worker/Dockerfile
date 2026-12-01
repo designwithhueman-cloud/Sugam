@@ -10,6 +10,7 @@ COPY packages ./packages
 COPY lib/net ./lib/net
 COPY lib/security/redact.ts ./lib/security/redact.ts
 COPY scanner/egress-proxy.ts ./scanner/egress-proxy.ts
+COPY scanner/network-guard.ts ./scanner/network-guard.ts
 COPY services/browser-worker/server.ts ./services/browser-worker/server.ts
 USER pwuser
 EXPOSE 8080
