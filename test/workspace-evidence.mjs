@@ -59,13 +59,14 @@ const qid = await page.evaluate(() => document.querySelector('main a[href*="/sca
 const qps = qid ? (await (await page.request.get(`${base}/api/scans/${qid}/review`)).json()).pageSummary : null;
 const qrow = qid ? await page.evaluate((id) => document.querySelector(`main a[href*="${id}"]`)?.closest('tr,li,article')?.innerText ?? '', qid) : '';
 check('quick scans: a listed scan’s Score column matches its page score from the report API', !qid || (qps?.score != null ? new RegExp(`\\b${qps.score}\\b`).test(qrow) : /couldn.t score|not scored|–/i.test(qrow)), `${qid?.slice(0, 8)} → ${qps?.score ?? 'none'} | ${qrow.replace(/\s+/g, ' ').slice(0, 100)}`);
-// Category tabs: the per-category counts add up to the All total (worth-a-look items and observation-only categories included), and skipped
+// Category rows: the per-category counts add up to the page total (worth-a-look items and observation-only categories included), and skipped
 // rules are listed with their saved reason instead of a bare "no issues".
 await page.goto(`${base}/scans/${flagsId}`); await page.waitForTimeout(500);
-const tiles = await page.getByTestId('cat-tile').evaluateAll((els) => els.map((e) => Number(e.innerText.match(/(\d+)\s*$/)?.[1] ?? 0)));
+const total = Number(await page.getByTestId('total-issues').textContent());
+const tiles = await page.getByTestId('catsum-issues').evaluateAll((els) => els.map((e) => Number(e.textContent.match(/^\s*(\d+)/)?.[1] ?? 0)));
 // An issue owned by several categories is listed under each, so the tabs may total more than All, never less (nothing is left without a tab).
-check('every issue is counted under some category tab: the tabs never total less than All', tiles.length > 1 && tiles.slice(1).reduce((x, y) => x + y, 0) >= tiles[0], JSON.stringify(tiles));
-await page.getByTestId('why-not-run').locator('summary').click(); const nr = await page.getByTestId('not-run-row').evaluateAll((els) => els.map((e) => e.dataset.reason));
+check('every issue is counted under some category: the category rows never total less than the page total', tiles.length === 9 && tiles.reduce((x, y) => x + y, 0) >= total, `${JSON.stringify(tiles)} vs ${total}`);
+await page.getByTestId('tab-details').click(); await page.getByTestId('why-not-run').locator('summary').click(); const nr = await page.getByTestId('not-run-row').evaluateAll((els) => els.map((e) => e.dataset.reason));
 check('"Why checks didn\'t run" lists each skipped rule with its saved reason and what would let it run', nr.length > 0 && nr.every((r) => r && r !== 'unavailable') && (await page.getByTestId('why-not-run').innerText()).includes('What would let it run'), `${nr.length} rows`);
 const anon = await b.newContext(); const ar = await (await anon.request.get(`${base}/api/scans/${flagsId}/review`));
 const aj = ar.status() === 200 ? await ar.json() : null;

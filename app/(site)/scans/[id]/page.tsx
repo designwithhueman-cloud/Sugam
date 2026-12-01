@@ -62,11 +62,12 @@ export default async function ScanPage({ params, searchParams }: { params: Promi
   return (
     <ScanScope value={id}><Scope>
       {home && <nav aria-label="Back to project" className="px-5 pt-4 sm:px-10"><div className="mx-auto max-w-7xl"><Link href={`/app/${home.slug}/projects/${scan.projectId}`} className="inline-flex min-h-11 items-center gap-2 text-[15px] font-semibold text-ink underline underline-offset-4" data-testid="back-to-project">← Back to {home.name}</Link></div></nav>}
-      <ReviewPage report={report} access={access} />
-      {access === 'paid' && (
-        <div className="px-5 pb-6 sm:px-10"><div className="mx-auto max-w-7xl"><details open={!!issue} data-testid="all-findings"><summary className="min-h-11 cursor-pointer text-xl font-semibold tracking-tight text-ink">All findings on the screenshot, exports and client link</summary><div className="mt-3"><ReportView report={report} initialIssueId={issue} /></div></details></div></div>
-      )}
-      {access === 'paid' && report.launch && <LaunchChecks launch={report.launch} />}
+      <ReviewPage report={report} access={access} initialTab={issue ? 'details' : undefined} extra={access === 'paid' ? (
+        <>
+          <details open={!!issue} data-testid="all-findings"><summary className="min-h-11 cursor-pointer text-xl font-semibold tracking-tight text-ink">All findings on the screenshot, exports and client link</summary><div className="mt-3"><ReportView report={report} initialIssueId={issue} /></div></details>
+          {report.launch && <div className="-mx-5 mt-4 sm:-mx-10 [&>section]:pb-0"><LaunchChecks launch={report.launch} /></div>}
+        </>
+      ) : undefined} />
       {deletable && <DeleteScan id={id} anonymous={!scan.createdBy && !scan.projectId} />}
     </Scope></ScanScope>
   );
