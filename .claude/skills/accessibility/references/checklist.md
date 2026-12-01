@@ -27,3 +27,8 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 ## Read the originals
 - W3C, WCAG 2.2: https://www.w3.org/TR/WCAG22/
 - W3C, ARIA Authoring Practices patterns: https://www.w3.org/WAI/ARIA/apg/patterns/
+
+## Further reading (opened 2026-12-01; read in outline)
+- The A11Y Project checklist (it says itself that no list guarantees accessibility): https://www.a11yproject.com/checklist/
+- W3C, ARIA Authoring Practices Guide: https://www.w3.org/WAI/ARIA/apg/
+- Deque University (training; much of it paid): https://dequeuniversity.com/

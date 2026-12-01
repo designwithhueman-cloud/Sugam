@@ -25,3 +25,7 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 - NN/g, Website Forms Usability: https://www.nngroup.com/articles/web-form-design/
 - NN/g, Homepage Design: 5 Fundamental Principles: https://www.nngroup.com/articles/homepage-design-principles/
 - GOV.UK Design System, Button: https://design-system.service.gov.uk/components/button/
+
+## Further reading (opened 2026-12-01; read in outline)
+- Baymard research hub (checkout and forms; much is paid): https://baymard.com/blog
+- Growth.Design case studies (examples, not evidence; never quote a lift as a promise): https://growth.design/case-studies

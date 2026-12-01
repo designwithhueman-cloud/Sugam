@@ -27,13 +27,14 @@ for (const s of SKILLS) {
     t('every rule shown as counting toward the score has an admission', marked.every((id) => admitted.has(id)) && files.flatMap((f) => readRules(f)).filter((r) => admitted.has(r.ruleId)).every((r) => marked.includes(r.ruleId)), `${marked.length}`);
   }
   const ids = [...new Set(text.match(/\b(?:A11Y|PC|UX|MOB|TRUST|DESIGN|CONV|PERF|DIFF|SEC)-\d{3}\b/g) ?? [])];
-  t('every rule ID it names exists', ids.length > 0 && ids.every((id) => known.has(id)), ids.filter((id) => !known.has(id)).join());
+  t('every rule ID it names exists', (ids.length > 0 || !s.files.length) && ids.every((id) => known.has(id)), ids.filter((id) => !known.has(id)).join());
   const paths = [...new Set([...text.matchAll(/`(?:node )?((?:src|lib|test|scripts|docs|skills|fixture|packages|scanner|vendor|analysis)\/[A-Za-z0-9_.\/-]+)`/g)].map((m) => m[1]))];
   t('every file path it names exists', paths.length >= 3 && paths.every((p) => fs.existsSync(p)), paths.filter((p) => !fs.existsSync(p)).join() || `${paths.length} paths`);
   const lines = text.trimEnd().split('\n').length;
   t('it has its folder’s name and a description, and stays within 80 lines', new RegExp(`^---\\nname: ${s.name}\\ndescription: .{40,}\\n---\\n`).test(text) && lines <= 80, `${lines} lines`);
   const borrowed = text.split('\n').filter((l) => /^- Borrowed/.test(l));
   t('each borrowed idea names the repository, commit and licence', borrowed.every((l) => /[\w.-]+\/[\w.-]+@[0-9a-f]{40} \((MIT|Apache-2\.0|CC-BY-4\.0)\)/.test(l)), `${borrowed.length} borrowed`);
+  t('its description fits Claude Code’s listing limit', (text.match(/^description: (.*)$/m)?.[1].length ?? 9999) <= 1536);
   t('it tells no one to fetch instructions or install anything', !/\bnpx |\bnpm (i|install)\b|\bpip install\b|\bcurl |WebFetch|fetch the latest/i.test(text));
   const claims = text.split('\n').filter((l) => /\b(compliant|compliance|complies|conforms|conformance|secure|safe)\b/i.test(l) && !/\b(never|not|no)\b/i.test(l));
   t('it makes no compliance or safety claim', claims.length === 0, claims.join(' | ').slice(0, 160));
@@ -43,7 +44,7 @@ for (const s of SKILLS) {
   const dir = `.claude/skills/${s.name}`; const list = fs.readFileSync(`${dir}/references/checklist.md`, 'utf8'); const t = (n, ok, x) => check(`${s.name} checklist: ${n}`, ok, x);
   t('linked from SKILL.md, tracked, and says the rule files decide', fs.readFileSync(`${dir}/SKILL.md`, 'utf8').includes('(references/checklist.md)') && !ignored(`${dir}/references/checklist.md`) && /The rule files decide/.test(list));
   const ids = [...new Set(list.match(/\b(?:A11Y|PC|UX|MOB|TRUST|DESIGN|CONV|PERF|DIFF|SEC)-\d{3}\b/g) ?? [])];
-  t('every rule ID it names exists, and it cites its sources', ids.length >= 5 && ids.every((id) => known.has(id)) && /https:\/\//.test(list), ids.filter((id) => !known.has(id)).join() || `${ids.length} IDs`);
+  t('every rule ID it names exists, and it cites its sources', (ids.length >= 5 || !s.files.length) && ids.every((id) => known.has(id)) && /https:\/\//.test(list), ids.filter((id) => !known.has(id)).join() || `${ids.length} IDs`);
   const lines = list.trimEnd().split('\n').length; const claims = list.split('\n').filter((l) => /\b(compliant|compliance|complies|conforms|conformance|secure|safe)\b/i.test(l) && !/\b(never|not|no)\b/i.test(l));
   t('short, with no fetch or install instructions and no compliance or safety claim', lines <= 80 && !/\bnpx |\bnpm (i|install)\b|\bpip install\b|\bcurl |WebFetch|fetch the latest/i.test(list) && !claims.length, claims.join(' | ').slice(0, 120) || `${lines} lines`);
 }

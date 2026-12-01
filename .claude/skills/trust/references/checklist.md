@@ -20,6 +20,16 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 - Is proof placed where the doubt arises? (TRUST-010)
 - A security statement is reported as a statement, not as evidence about the system. (TRUST-009)
 
+## What a visitor's browser sees (observations, never a legal view)
+- Ad trackers, third-party cookies, fingerprinting, session recording and keystroke capture are different things; name which was observed.
+- Global Privacy Control is a signal a browser sends to ask that data not be sold or shared. Whether a site honours it cannot be seen from outside.
+
 ## Read the originals
 - Stanford Web Credibility Guidelines: https://credibility.stanford.edu/guidelines/index.html
 - NN/g, Trustworthiness in Web Design: https://www.nngroup.com/articles/trustworthy-design/
+
+## Further reading (opened 2026-12-01; read in outline)
+- The Markup, Blacklight: https://themarkup.org/blacklight
+- W3C, Global Privacy Control: https://www.w3.org/TR/gpc/
+- MDN HTTP Observatory (headers): https://developer.mozilla.org/en-US/observatory
+- GDPR.eu checklist (background only, not a basis for any verdict): https://gdpr.eu/checklist/

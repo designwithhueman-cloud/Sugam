@@ -25,3 +25,7 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 ## Read the originals
 - web.dev, Web Vitals: https://web.dev/articles/vitals
 - Chrome, Lighthouse performance scoring: https://developer.chrome.com/docs/lighthouse/performance/performance-scoring
+
+## Further reading (opened 2026-12-01; read in outline)
+- web.dev, Learn Performance (critical path, resource hints, images, fonts): https://web.dev/learn/performance
+- DebugBear blog (case-based breakdowns; a vendor blog): https://www.debugbear.com/blog

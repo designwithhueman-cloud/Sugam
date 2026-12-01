@@ -26,4 +26,5 @@ deploy/production.env
 !.claude/skills/product-clarity/
 !.claude/skills/trust/
 !.claude/skills/web-security/
+!.claude/skills/journeys/
 _d2.mjs

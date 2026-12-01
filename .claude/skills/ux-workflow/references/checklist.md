@@ -25,6 +25,18 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 - Link and button text says what happens next. A clever label loses to a clear one.
 - A page's name, its place in the site and the main options are identifiable at a glance.
 
+## Laws of UX, as questions (guides to judgment, not thresholds)
+- Hick: does the number or complexity of choices slow the decision?
+- Jakob: does it work the way visitors expect from other sites?
+- Fitts: are the targets for the main task large and close enough?
+- Miller: is information chunked so it need not be held in memory?
+- Doherty: does the interface answer fast enough to keep the person in flow?
+- Progressive disclosure: are rarely needed options moved back, with the common ones still in plain view?
+
 ## Read the originals
 - NN/g, 10 Usability Heuristics: https://www.nngroup.com/articles/ten-usability-heuristics/
 - NN/g, Website Forms Usability: https://www.nngroup.com/articles/web-form-design/
+
+## Further reading (opened 2026-12-01; read in outline)
+- Laws of UX: https://lawsofux.com/
+- NN/g, Progressive Disclosure: https://www.nngroup.com/articles/progressive-disclosure/

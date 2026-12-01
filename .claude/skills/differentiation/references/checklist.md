@@ -19,3 +19,8 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 ## Read the originals
 - NN/g, Homepage Design: 5 Fundamental Principles: https://www.nngroup.com/articles/homepage-design-principles/
 - NN/g, Visual Hierarchy: https://www.nngroup.com/articles/visual-hierarchy-ux-definition/
+
+## Further reading (opened 2026-12-01; read in outline)
+- April Dunford, positioning (competing alternatives and what is unique): https://www.aprildunford.com/
+- Mobbin (pattern examples; much is paid): https://mobbin.com/
+- SaaS Landing Page (examples, not evidence): https://saaslandingpage.com/

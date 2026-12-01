@@ -17,6 +17,16 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 - Compare with the brand or style the owner stated; without one, report inconsistency only. (DESIGN-012)
 - Distinctiveness needs a person. (DESIGN-014)
 
+## Systems and color
+- Does each component have its states (hover, focus, disabled, error, empty), named consistently?
+- If the owner uses design tokens, a fix changes the token, not one instance. A perceptual color space such as OKLCH helps keep a scale even.
+
 ## Read the originals
 - NN/g, Visual Hierarchy: https://www.nngroup.com/articles/visual-hierarchy-ux-definition/
 - NN/g, 10 Usability Heuristics: https://www.nngroup.com/articles/ten-usability-heuristics/
+
+## Further reading (opened 2026-12-01; read in outline)
+- The Component Gallery: https://component.gallery/
+- Design Systems Repo: https://designsystemsrepo.com/
+- Evil Martians, OKLCH in CSS: https://evilmartians.com/chronicles/oklch-in-css-why-quit-rgb-hsl
+- OKLCH picker: https://oklch.com/

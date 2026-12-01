@@ -21,3 +21,7 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 ## Read the originals
 - NN/g, Homepage Design: 5 Fundamental Principles: https://www.nngroup.com/articles/homepage-design-principles/
 - NN/g, 10 Usability Heuristics: https://www.nngroup.com/articles/ten-usability-heuristics/
+
+## Further reading (opened 2026-12-01; read in outline)
+- Marketing Examples, copywriting before and after: https://marketingexamples.com/copywriting
+- GOV.UK, Writing to GOV.UK standards: https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/

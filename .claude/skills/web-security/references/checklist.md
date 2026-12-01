@@ -25,6 +25,15 @@ A review aid in our own words. The rule files decide: nothing here adds a findin
 ## Before writing any wording
 - Observed, inferred or not checked? Which of the three allowed verdicts? What was not checked?
 
+## Data access (planned data-store checks)
+- Row Level Security: is it enabled on exposed tables, and do grants and policies together limit what an anonymous caller reads?
+- Study attack techniques only to understand a finding. Never run them against a site: Avara reads, it does not probe.
+
 ## Read the originals
 - OWASP, HTTP Security Response Headers Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html
 - OWASP, Secrets Management Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+
+## Further reading (opened 2026-12-01; read in outline)
+- OWASP Top 10: https://top10.owasp.org/
+- Supabase, Row Level Security: https://supabase.com/docs/guides/database/postgres/row-level-security
+- PortSwigger Web Security Academy (training labs): https://portswigger.net/web-security
