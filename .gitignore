@@ -12,5 +12,9 @@ deploy/production.env
 
 # local-only files
 .DS_Store
-.claude/
+# only the project's own skills are shared; everything else under .claude stays local
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/avara-*/
 _d2.mjs
