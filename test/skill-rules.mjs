@@ -12,10 +12,8 @@ const admitted = new Set(JSON.parse(fs.readFileSync('src/rules/_admissions.json'
 const covered = SKILLS.flatMap((s) => s.files);
 check('no rule file is covered twice', new Set(covered).size === covered.length);
 check('the folders under .claude/skills are exactly the listed skills', String(fs.readdirSync('.claude/skills').sort()) === String(SKILLS.map((s) => s.name).sort()), fs.readdirSync('.claude/skills').join());
-if (process.argv.includes('--complete') || SKILLS.length === 4) {
-  check('every rule file and the security checks belong to a skill', [...ruleFiles, SECURITY[0]].every((f) => covered.includes(f)), [...ruleFiles, SECURITY[0]].filter((f) => !covered.includes(f)).join());
-  check('the security summary lists SEC-001 to SEC-014', passive.length === 10 && launch.length === 4, `${passive.length}+${launch.length}`);
-}
+check('every rule file and the security checks belong to a skill', [...ruleFiles, SECURITY[0]].every((f) => covered.includes(f)), [...ruleFiles, SECURITY[0]].filter((f) => !covered.includes(f)).join());
+check('the security summary lists SEC-001 to SEC-014', passive.length === 10 && launch.length === 4, `${passive.length}+${launch.length}`);
 const ignored = (p) => spawnSync('git', ['check-ignore', '-q', '--no-index', p]).status === 0;
 
 for (const s of SKILLS) {

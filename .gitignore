@@ -16,8 +16,14 @@ deploy/production.env
 .claude/*
 !.claude/skills/
 .claude/skills/*
-!.claude/skills/design-systems-ui/
-!.claude/skills/ux-accessibility/
+!.claude/skills/ux-workflow/
+!.claude/skills/accessibility/
+!.claude/skills/design-brand/
+!.claude/skills/mobile-responsive/
+!.claude/skills/performance/
+!.claude/skills/differentiation/
+!.claude/skills/conversion/
+!.claude/skills/product-clarity/
+!.claude/skills/trust/
 !.claude/skills/web-security/
-!.claude/skills/conversion-growth/
 _d2.mjs
