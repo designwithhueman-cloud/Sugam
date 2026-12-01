@@ -70,6 +70,13 @@ await tryIt('finding journeys', () => discover(CHAT));
 const { verifyProbes: verifyRtc, remeasureWithCss } = await import('../scanner/avara-verify.ts');
 await tryIt('rescan verification of a fix', () => verifyRtc(CHAT, [{ kind: 'workflow', viewport: 'mobile', width: 390, widths: [390], text: 'Pricing', selector: 'a[href="/pricing"]' }], { perf: null, pageWidths: {} }));
 await tryIt('trying a style patch before it is applied', () => remeasureWithCss(CHAT, 'a { color: #000 }', 'Pricing', null, [390]));
+// A browser that closes straight after a page loads must not let that page's last request out (found by the Step 1 probe: a beacon fired at load reached the server while the browser shut down).
+let late = 0; const lateSeen = []; const lateServer = http.createServer((q, res) => { if (!['GET', 'HEAD', 'OPTIONS'].includes(q.method)) { late++; lateSeen.push(`${q.method} ${q.url}`); res.writeHead(204); return res.end(); } res.writeHead(200, { 'content-type': 'text/html' });
+  res.end(`<!doctype html><html lang="en"><title>t</title><body><main><h1>Closing</h1><a href="/next">Pricing</a></main><script>navigator.sendBeacon('/b' + location.pathname.replace(/\\W/g, ''), 'z'); fetch('/f', { method: 'POST', body: 'x', keepalive: true }).catch(() => {});</script></body></html>`); });
+await new Promise((r) => lateServer.listen(4455, '127.0.0.1', r)); process.env.ALLOW_PRIVATE_HOSTS += ',127.0.0.1:4455';
+for (let i = 0; i < 6; i++) { await discover('http://127.0.0.1:4455/'); await runFlow(parseFlow({ id: 'late', name: 'late', startUrl: 'http://127.0.0.1:4455/', steps: [{ id: 'w', action: 'wait_for', selector: 'h1' }] }).flow); await new Promise((r) => setTimeout(r, 250)); }
+check('twelve runs that close right after a page loads (journey finding and replay) send nothing', late === 0, `${late} reached the server: ${[...new Set(lateSeen)].join(', ')}`);
+lateServer.close();
 rtc.close(); udp.close();
 
 shop.close(); other.close();

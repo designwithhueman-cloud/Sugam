@@ -4,7 +4,7 @@
 //   Saved journeys are replayed under the same guard (packages/flow-engine), on top of their click policy (packages/policy-engine).
 //   Journey discovery runs under it too, and WebRTC is switched off (BROWSER_ARGS and the page stub). Not covered: requests a browser makes outside any page.
 //   A page that loads its content with POST (GraphQL, tRPC, Supabase RPC, server actions) will look emptier than it is. That is the price of never sending anything.
-import type { BrowserContext, Request } from 'playwright';
+import type { Browser, BrowserContext, Request } from 'playwright';
 
 // WebRTC sends UDP around the egress proxy and around every request rule (measured in test/network-guard.mjs: it reached an address on this machine). Every browser Avara drives is started
 // with these, and the page-level API is removed as well.
@@ -42,15 +42,35 @@ const PAGE_STUB = `(() => { const STUB = ${JSON.stringify(WORKER_STUB)}; const T
 })();`;
 
 const guards = new WeakMap<BrowserContext, NetworkGuard>();
+const pending = new WeakMap<BrowserContext, { n: number }>();
+const hardened = new WeakSet<object>();
+
+// A page's last request is made while the browser may already be shutting down (a beacon fired at load, a keepalive fetch). The guard refuses a request in a handler that takes a moment; if the browser
+// closes first, the request goes out (measured: 9 of 12 runs that closed straight after a page loaded). So closing waits for refusals in flight, cuts the network, and only then closes.
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function quiet(contexts: BrowserContext[]): Promise<void> {
+  await Promise.all(contexts.map((c) => c.setOffline(true).catch(() => {})));
+  const until = Date.now() + 1500; await sleep(150);
+  while (Date.now() < until && contexts.some((c) => (pending.get(c)?.n ?? 0) > 0)) await sleep(25);
+}
+function hardenClose(context: BrowserContext): void {
+  if (!hardened.has(context)) { hardened.add(context); const close = context.close.bind(context); context.close = async (...a: Parameters<BrowserContext['close']>) => { await quiet([context]); return close(...a); }; }
+  const browser: Browser | null = context.browser();
+  if (browser && !hardened.has(browser)) { hardened.add(browser); const close = browser.close.bind(browser); browser.close = async (...a: Parameters<Browser['close']>) => { await quiet(browser.contexts()); return close(...a); }; }
+}
 const activating = new WeakSet<BrowserContext>();
 export const guardOf = (context: BrowserContext) => guards.get(context) ?? null;
 
 /** Applies the guard to every page, popup and frame of a context. Call it before the first page is opened. */
 export async function guardContext(context: BrowserContext, guard: NetworkGuard): Promise<void> {
-  guards.set(context, guard);
+  guards.set(context, guard); pending.set(context, { n: 0 }); hardenClose(context);
   const enforced = () => guard.guardLoad || activating.has(context);
   if (guard.guardLoad) await context.addInitScript(PAGE_STUB);
   await context.route('**/*', async (route) => {
+    const mine = pending.get(context)!; mine.n++;
+    try { await handle(route); } finally { mine.n--; }
+  });
+  const handle = async (route: Parameters<Parameters<BrowserContext['route']>[1]>[0]) => {
     const method = route.request().method().toUpperCase();
     if (READ_METHODS.has(method) || !enforced() || guard.allowWrite?.(route.request().url())) {
       const url = route.request().url();
@@ -62,7 +82,7 @@ export async function guardContext(context: BrowserContext, guard: NetworkGuard)
     }
     guard.requests++; guard.byMethod[method] = (guard.byMethod[method] ?? 0) + 1; guard.onBlock?.(route.request());
     await route.abort('blockedbyclient').catch(() => {});
-  });
+  };
   await context.routeWebSocket(/.*/, (socket) => {
     if (!enforced()) { socket.connectToServer(); return; }
     guard.websockets++; void socket.close();
