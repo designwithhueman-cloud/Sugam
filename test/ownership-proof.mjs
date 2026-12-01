@@ -61,7 +61,7 @@ reset(); site.a['/'] = { to: `${OTHER}/` }; r = await findProof(`${VICTIM}/`, TO
 check('when the address moves elsewhere, the message says where, so the owner can use that address', r.ok === false && r.message.includes(OTHER), r.message);
 // ---- proof belongs to a workspace and an exact origin (a temporary database) ----
 const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'own-')); process.env.PGLITE_DIR = path.join(tmp, 'db'); process.env.SUGAM_SECRET = 'test-only-secret-value'; delete process.env.DATABASE_URL;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'own-')); process.env.PGLITE_DIR = path.join(tmp, 'db'); process.env.SUGAM_SECRET = (await import('node:crypto')).randomBytes(24).toString('hex'); delete process.env.DATABASE_URL;
 const { getDb, schema } = await import('../lib/db/index.ts'); const own = await import('../lib/security/ownership.ts');
 const db = await getDb(); const [user] = await db.insert(schema.users).values({ email: 'owner@example.test', passwordHash: 'x', name: 'Owner' }).returning();
 const [one] = await db.insert(schema.organizations).values({ name: 'One', slug: 'one-own' }).returning(); const [two] = await db.insert(schema.organizations).values({ name: 'Two', slug: 'two-own' }).returning();
