@@ -77,7 +77,7 @@ function Row({ item }: { item: Item }) {
   );
 }
 
-export function ReviewPage({ report, access, mode = 'owner' }: { report: Report; access: View['access']; mode?: 'owner' | 'readonly' }) {
+export function ReviewPage({ report, access, mode = 'owner', extra, initialTab }: { report: Report; access: View['access']; mode?: 'owner' | 'readonly'; extra?: React.ReactNode; initialTab?: 'details' }) {
   const v = buildView(report, access); const p = v.primary; const canRescan = mode === 'owner' && !!p;
   const date = dateOf(v.date);
   const pinOf = (it: Item): BoardItem['pin'] => { const b = it.shot?.boxes[0]; return it.shot && b ? { viewport: it.shot.viewport, x: b.box.x, y: b.box.y, w: b.box.width, h: b.box.height } : null; };
@@ -85,19 +85,16 @@ export function ReviewPage({ report, access, mode = 'owner' }: { report: Report;
   const topShot: Item['shot'] = (() => { if (!p || p.shot) return null; const mob = /^phone/i.test(p.location); const sh = shots.find((x) => x.viewport === (mob ? 'mobile' : 'desktop')); if (!sh) return null;
     return { src: sh.src, pageWidth: sh.w, pageHeight: sh.h, viewport: sh.viewport, boxes: [], crop: { x: 0, y: 0, width: sh.w, height: Math.round(Math.min(sh.h, mob ? sh.w * 1.7 : sh.w * 0.5)) }, alt: `Top of the page on a ${mob ? 'phone' : 'desktop'}` }; })();
   const where = (it: Item) => it.location || 'Whole page';
-  const lead: BoardItem | null = p ? { id: p.id, n: 1, level: p.level, categories: p.categories, title: p.title, pin: pinOf(p), sentence: p.sentence, where: where(p), review: p.kind === 'review',
-    visual: (p.shot ?? topShot) ? <ScreenshotCrop shot={(p.shot ?? topShot)!} callout /> : null, fix: null, node: null } : null;
-  const boardItems: BoardItem[] = v.others.map((it, k) => ({ id: it.id, n: k + 2, level: it.level, categories: it.categories, title: it.title, pin: pinOf(it), sentence: plain(it), where: where(it), review: it.kind === 'review',
-    visual: it.shot ? <ScreenshotCrop shot={it.shot} n={k + 2} callout /> : null, fix: <FixBody item={it} />, node: <Row item={it} /> }));
-  return (
-    <main id="main" className="px-5 pb-20 pt-6 sm:px-10 sm:pt-12">
-      <div className="mx-auto max-w-7xl">
-        <header className="relative" data-testid="page-header">
-          <p className="inline-flex items-center gap-2 rounded-full bg-[#efe9ff] px-3 py-1 text-sm font-semibold uppercase tracking-[0.14em] text-vio-deep"><span aria-hidden className="size-2 rounded-full bg-[#5b2fd0]" />Page review</p>
-          <p className={`mt-3 text-balance text-5xl font-semibold leading-[1.02] tracking-[-0.035em] text-ink sm:text-7xl ${wrap}`}>{v.domain}</p>
-          <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-lg text-neutral-800"><span>Desktop and phone</span>{date && <><span aria-hidden>·</span><span>Scanned {date}</span></>}<span aria-hidden>·</span>{(() => { const ps = report.pageSummary; const fixes = ps ? ps.fixes : v.board.totals.critical + v.board.totals.high + v.board.totals.medium; const obs = ps ? ps.observations : v.board.totals.review; return <><span>{fixes} recommended fix{fixes === 1 ? '' : 'es'}</span><span aria-hidden>·</span><span>{obs} observation{obs === 1 ? '' : 's'}</span></>; })()}</p>
-        </header>
-
+  const lead: BoardItem | null = p ? { id: p.id, n: 1, level: p.level, categories: p.categories, title: p.title, pin: pinOf(p), where: where(p), node: null } : null;
+  const boardItems: BoardItem[] = v.others.map((it, k) => ({ id: it.id, n: k + 2, level: it.level, categories: it.categories, title: it.title, pin: pinOf(it), where: where(it), node: <Row item={it} /> }));
+  const meta = (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-neutral-800" data-testid="page-header">
+      <span className="rounded-full bg-[#efe9ff] px-3 py-0.5 text-sm font-semibold uppercase tracking-[0.14em] text-vio-deep">Page review</span>
+      <b className={`text-xl text-ink ${wrap}`}>{v.domain}</b><span>Desktop and phone</span>{date && <><span aria-hidden>·</span><span>Scanned {date}</span></>}
+    </p>
+  );
+  const notices = (
+    <>
         {report.aiPending && <AiPending scanId={report.id} />}
 
         {v.latestRescanId && !v.changes && <p className="mt-4 text-base"><Link className="font-semibold underline underline-offset-4" href={`/scans/${v.latestRescanId}`}>See the latest rescan of this page</Link></p>}
@@ -120,47 +117,19 @@ export function ReviewPage({ report, access, mode = 'owner' }: { report: Report;
             </ul>
           </section>
         )}
-
-        <ReviewBoard board={v.board} domain={v.domain} locked={!!report.locked} summary={report.pageSummary ?? null} aiReview={report.aiReview ?? null} primary={
-          p ? (
-          <section aria-labelledby="first-h" className="rounded-[1.75rem] bg-[#f3fbd9] p-5 ring-1 ring-black/10 sm:p-8" data-testid="primary">
-            <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] md:gap-10">
-              <div>
-                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                  <span className="rounded-full bg-ink px-3 py-0.5 text-white">1 · Fix this first</span>
-                  {p.blocker && <span className="rounded-full bg-[#fde7e1] px-3 py-0.5 text-[#7a1f0b]" data-testid="blocker">Blocks the main action</span>}
-                  {!p.blocker && p.tier && <span className="rounded-full bg-[#f1f0ec] px-3 py-0.5 text-ink">{TIER[p.tier]}</span>}
-                </p>
-                <h2 id="first-h" className={`mt-3 text-balance text-[1.9rem] font-semibold leading-[1.1] tracking-[-0.025em] text-ink sm:text-4xl ${wrap}`} data-testid="headline">{p.title}</h2>
-                <p className={`mt-3 text-base text-neutral-800 sm:mt-4 sm:text-lg ${wrap}`} data-testid="location"><span className="font-semibold text-ink">Where: </span>{p.location}</p>
-                <p className={`mt-3 max-w-2xl text-lg leading-relaxed text-ink sm:text-xl ${wrap}`} data-testid="sentence">{p.sentence}</p>
-                <div className="mt-5 sm:mt-7"><SeeFix id="primary" findingId={p.id} fixes={p.fixes} scanId={report.id} lockedNote={report.fixLocked === 'signup' ? SIGNUP_LOCK : LOCK} signupHref={report.fixLocked === 'signup' ? `/signup?next=${encodeURIComponent(`/scans/${report.id}`)}` : undefined} canRescan={canRescan} /></div>
-                {p.sharedBy > 0 && <p className="mt-4 text-base text-neutral-700">One change fixes this and {p.sharedBy} related finding{p.sharedBy === 1 ? '' : 's'}.</p>}
-              </div>
-              {(p.shot ?? topShot) && <ScreenshotCrop shot={(p.shot ?? topShot)!} />}
-            </div>
-            <Technical item={p} />
-          </section>
-        ) : (
-          <section aria-labelledby="none-h" className="rounded-[1.75rem] bg-white p-6 ring-1 ring-black/10 sm:p-8" data-testid="no-issues">
-            <h2 id="none-h" className="text-3xl font-semibold leading-[1.1] tracking-[-0.025em] text-ink sm:text-4xl">No confirmed problems in what was checked</h2>
-            <p className="mt-4 max-w-2xl text-xl leading-relaxed text-ink">Avara checked this page at {v.scope?.devices.join(' and ') ?? 'desktop and phone widths'}. {v.others.length ? `${v.others.length} thing${v.others.length === 1 ? '' : 's'} below still need a person to look.` : 'Nothing is waiting for a person either.'} This is not a guarantee: automated checks find some problems, not all.</p>
-          </section>
-        )
-        } lead={lead} items={boardItems} shots={shots} />
-
-        {v.moreIssueTotal > 0 && (
-          <section aria-labelledby="more-h" className="mt-10" data-testid="more-issues">
+    </>
+  );
+  const more = v.moreIssueTotal > 0 && (
+          <section aria-labelledby="more-h" className="mt-6" data-testid="more-issues">
             {access === 'anonymous' ? <p className="text-lg text-ink"><b>{v.moreIssueTotal}</b> more issue type{v.moreIssueTotal === 1 ? '' : 's'} on this page. <Link className="font-semibold underline underline-offset-4" href={`/signup?next=${encodeURIComponent(`/scans/${report.id}`)}`}>Create a free account</Link> to see them.</p>
               : <details><summary id="more-h" className="min-h-11 cursor-pointer text-lg font-semibold text-ink">{v.moreIssueTotal} more accessibility issue type{v.moreIssueTotal === 1 ? '' : 's'}</summary>
                   <ul className="mt-3 divide-y divide-black/10 border-y border-black/10">{v.moreIssues.map((m, i) => <li key={i} className="flex flex-wrap justify-between gap-2 py-3 text-base"><span className={`font-semibold text-ink ${wrap}`}>{m.title}</span><span className="text-neutral-700 capitalize">{m.severity} · {m.count} element{m.count === 1 ? '' : 's'}</span></li>)}</ul></details>}
           </section>
-        )}
-
-        {v.scope && (
-          <section aria-labelledby="checked-h" className="mt-14 border-t border-black/10 pt-10">
+        );
+  const checked = v.scope && (
+          <section aria-labelledby="checked-h" className="mt-4 border-t border-black/10 pt-4">
             <details data-testid="checked">
-              <summary id="checked-h" className="min-h-11 cursor-pointer text-2xl font-semibold tracking-tight text-ink">What was checked</summary>
+              <summary id="checked-h" className="min-h-11 cursor-pointer text-xl font-semibold tracking-tight text-ink">What was checked</summary>
               <div className="mt-4 space-y-4 text-base text-neutral-800">
                 <p>One public page, at {v.scope.devices.join(' and ')}. {ranSentence(v.scope.library)} {v.scope.library.coverage.implementation.not_built ?? 0} have no detector built yet, and many of the rest check only the measurable part.</p>
                 <ul className="list-disc space-y-1.5 pl-5">
@@ -190,7 +159,38 @@ export function ReviewPage({ report, access, mode = 'owner' }: { report: Report;
               </div>
             </details>
           </section>
-        )}
+        );
+  return (
+    <main id="main" className="px-5 pb-20 pt-4 sm:px-10">
+      <div className="mx-auto max-w-7xl">
+        <ReviewBoard board={v.board} domain={v.domain} locked={!!report.locked} summary={report.pageSummary ?? null} aiReview={report.aiReview ?? null}
+          meta={meta} notices={notices} more={more} checked={checked} extra={extra} initialTab={initialTab} lead={lead} items={boardItems} shots={shots} primary={
+          p ? (
+          <section aria-labelledby="first-h" className="rounded-[1.75rem] bg-[#f3fbd9] p-5 ring-1 ring-black/10 sm:p-8" data-testid="primary">
+            <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] md:gap-10">
+              <div>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                  <span className="rounded-full bg-ink px-3 py-0.5 text-white">1 · Fix this first</span>
+                  {p.blocker && <span className="rounded-full bg-[#fde7e1] px-3 py-0.5 text-[#7a1f0b]" data-testid="blocker">Blocks the main action</span>}
+                  {!p.blocker && p.tier && <span className="rounded-full bg-[#f1f0ec] px-3 py-0.5 text-ink">{TIER[p.tier]}</span>}
+                </p>
+                <h2 id="first-h" className={`mt-3 text-balance text-[1.9rem] font-semibold leading-[1.1] tracking-[-0.025em] text-ink sm:text-4xl ${wrap}`} data-testid="headline">{p.title}</h2>
+                <p className={`mt-3 text-base text-neutral-800 sm:mt-4 sm:text-lg ${wrap}`} data-testid="location"><span className="font-semibold text-ink">Where: </span>{p.location}</p>
+                <p className={`mt-3 max-w-2xl text-lg leading-relaxed text-ink sm:text-xl ${wrap}`} data-testid="sentence">{p.sentence}</p>
+                <div className="mt-5 sm:mt-7"><SeeFix id="primary" findingId={p.id} fixes={p.fixes} scanId={report.id} lockedNote={report.fixLocked === 'signup' ? SIGNUP_LOCK : LOCK} signupHref={report.fixLocked === 'signup' ? `/signup?next=${encodeURIComponent(`/scans/${report.id}`)}` : undefined} canRescan={canRescan} /></div>
+                {p.sharedBy > 0 && <p className="mt-4 text-base text-neutral-700">One change fixes this and {p.sharedBy} related finding{p.sharedBy === 1 ? '' : 's'}.</p>}
+              </div>
+              {(p.shot ?? topShot) && <ScreenshotCrop shot={(p.shot ?? topShot)!} />}
+            </div>
+            <Technical item={p} />
+          </section>
+        ) : (
+          <section aria-labelledby="none-h" className="rounded-[1.75rem] bg-white p-6 ring-1 ring-black/10 sm:p-8" data-testid="no-issues">
+            <h2 id="none-h" className="text-3xl font-semibold leading-[1.1] tracking-[-0.025em] text-ink sm:text-4xl">No confirmed problems in what was checked</h2>
+            <p className="mt-4 max-w-2xl text-xl leading-relaxed text-ink">Avara checked this page at {v.scope?.devices.join(' and ') ?? 'desktop and phone widths'}. {v.others.length ? `${v.others.length} thing${v.others.length === 1 ? '' : 's'} below still need a person to look.` : 'Nothing is waiting for a person either.'} This is not a guarantee: automated checks find some problems, not all.</p>
+          </section>
+        )
+        } />
 
         {access !== 'paid' && mode === 'owner' && (
           <section aria-labelledby="up-h" className="mt-14 rounded-[1.75rem] bg-[#e6f9b6] p-7 sm:p-9" data-testid="upgrade">

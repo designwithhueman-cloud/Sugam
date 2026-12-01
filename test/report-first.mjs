@@ -40,7 +40,7 @@ try {
   check('the full report leads with the same blocker', /Book a call/.test(first));
   check('once the AI review is done the "still running" note is gone', (await p.getByTestId('ai-pending').count()) === 0);
   const rv = await (await ctx.request.get(`${base}/api/scans/${id}/review`)).json(); const conv = rv.categories.flatMap((c) => c.findings).find((f) => f.ruleId === 'CONV-008');
-  await p.getByTestId('why-not-run').first().locator('summary').click().catch(() => {}); const reasons = await p.getByTestId('not-run-row').evaluateAll((els) => els.map((x) => x.dataset.reason));
+  await p.getByTestId('tab-details').click(); await p.getByTestId('why-not-run').first().locator('summary').click().catch(() => {}); const reasons = await p.getByTestId('not-run-row').evaluateAll((els) => els.map((x) => x.dataset.reason));
   check('no rule is left "AI still checking" after the AI review', !reasons.includes('ai_pending'), [...new Set(reasons)].join(','));
   if (mode === 'ok') check('the AI judgement replaced the pending record (stub verdict: needs review)', conv?.result === 'needs_human_review' && rv.ai.used === true, `${conv?.result}`);
   else check('provider failure: the AI rules say why they did not run (model call failed), the report is intact', !conv && reasons.includes('ai_unavailable') && rv.ai.used === false && /model call failed/.test(rv.ai.reason ?? ''), rv.ai.reason);
