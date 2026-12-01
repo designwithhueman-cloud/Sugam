@@ -3,10 +3,10 @@
 // Run: node --experimental-strip-types test/pattern-list.mjs
 import { makeCanaries, jwt, rnd } from './support/canaries.mjs';
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
-const { PATTERNS, PATTERNS_VERSION, ENTROPY_PATTERN, NEVER_PREFIXES, detectSecrets, maskedSample } = await import('../packages/passive-checks/patterns.ts');
+const { PATTERNS, PATTERNS_VERSION, NEVER_PREFIXES, detectSecrets, maskedSample } = await import('../packages/passive-checks/patterns.ts');
 const launch = await import('../packages/security-exposure/patterns.ts');
 
-const EXPECTED_VERSION = '2026-12-01.1';
+const EXPECTED_VERSION = '2026-12-01.2';
 const EXPECTED = [
   ['stripe_secret_live', ['sk_live_']], ['stripe_restricted_live', ['rk_live_']], ['stripe_secret_test', ['sk_test_']], ['stripe_restricted_test', ['rk_test_']], ['anthropic', ['sk-ant-']],
   ['openai', ['sk-proj-', 'sk-svcacct-', 'sk-']], ['aws_access_key', ['AKIA', 'ASIA']], ['github_token', ['ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_']], ['github_pat', ['github_pat_']],
@@ -29,7 +29,7 @@ check('every listed pattern finds a synthetic secret of its kind, once', misses.
 const sev = (v) => detectSecrets(v)[0]?.severity;
 check('live keys are critical and test keys are lower', sev(c.stripe) === 'critical' && sev(c.restricted) === 'critical' && sev(c.stripeTest) === 'medium' && sev(SAMPLES.stripe_restricted_test) === 'medium');
 const ent = detectSecrets(`window.cfg = { api_secret: "${rnd(40)}" }; var authToken="${rnd(32)}";`);
-check('a random value beside a secret-like name is found, as inferred only', ent.length === 2 && ent.every((h) => h.patternId === ENTROPY_PATTERN.id && h.label === 'inferred' && h.severity === 'medium'), JSON.stringify(ent.map((h) => h.patternId)));
+check('no entropy rule: a random value beside a secret-like name is not a finding (mask.ts hides it)', ent.length === 0, JSON.stringify(ent.map((h) => h.patternId)));
 
 // ---- negatives ----
 const NEVER = {
@@ -44,5 +44,5 @@ for (const [name, text] of Object.entries(NEVER)) { const h = detectSecrets(text
 // ---- what may be kept ----
 const kept = Object.entries(SAMPLES).map(([id, v]) => [id, v, maskedSample(id, v)]);
 check('the only kept form holds none of the value', kept.every(([, v, m]) => !v.split(/\n/).slice(1, 2).some((l) => m.includes(l)) && !m.includes(v.slice(-8)) && m.length < 30), kept.map((k) => k[2]).join(' '));
-check('masked forms are not found again (masking twice changes nothing)', kept.every(([, , m]) => detectSecrets(m).length === 0) && detectSecrets(maskedSample(ENTROPY_PATTERN.id, 'abc')).length === 0);
+check('masked forms are not found again (masking twice changes nothing)', kept.every(([, , m]) => detectSecrets(m).length === 0));
 console.log(`${results.filter(Boolean).length} passed, ${results.filter((x) => !x).length} failed`); process.exit(results.every(Boolean) ? 0 : 1);

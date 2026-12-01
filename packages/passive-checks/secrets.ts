@@ -1,5 +1,5 @@
 // SEC-015 secret values anyone can read (page HTML, scripts, inline JSON, advertised source maps) and SEC-016 paid-API credentials sent by the browser or direct browser calls to those APIs.
-import { detectSecrets, maskedSample, ENTROPY_PATTERN, type SecretHit } from './patterns.ts';
+import { detectSecrets, maskedSample, type SecretHit } from './patterns.ts';
 import { finding, result, pathOf, hostOf, type Check, type Finding } from './finding.ts';
 
 const IMPACT = 'Anyone who opens the site can read this value and use it as the owner would.';
@@ -12,9 +12,9 @@ export const sec015: Check = (obs, ctx) => {
   const byValue = new Map<string, { hit: SecretHit; where: string[] }>();
   for (const s of sources) for (const hit of detectSecrets(s.text)) { const e = byValue.get(`${hit.patternId}\0${hit.raw}`) ?? { hit, where: [] }; if (!e.where.includes(s.where)) e.where.push(s.where); byValue.set(`${hit.patternId}\0${hit.raw}`, e); }
   const findings: Finding[] = [...byValue.values()].map(({ hit, where }) => finding({
-    checkId: 'SEC-015', title: hit.patternId === ENTROPY_PATTERN.id ? 'A value that looks like a secret is readable' : `${hit.name} is readable`, location: where[0],
+    checkId: 'SEC-015', title: `${hit.name} is readable`, location: where[0],
     evidence: [`${maskedSample(hit.patternId, hit.raw)} in ${where.slice(0, 3).join('; ')}`], label: hit.label, severity: hit.severity, severityRule: hit.severityRule,
-    impact: hit.label === 'inferred' ? 'If this is a real secret, anyone who opens the site can use it.' : IMPACT, confidence: hit.label === 'inferred' ? 'low' : 'high', fingerprint: ctx.fingerprint(hit.patternId, hit.raw),
+    impact: IMPACT, confidence: 'high', fingerprint: ctx.fingerprint(hit.patternId, hit.raw),
   }));
   const none = !sources.length;
   return result('SEC-015', 'Secret keys readable in the site’s code', findings, none ? { couldNot: true, why: 'No page content could be read.' } : {});

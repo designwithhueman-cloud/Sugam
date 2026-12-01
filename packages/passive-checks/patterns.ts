@@ -1,10 +1,10 @@
 // The versioned list of what counts as a secret for Build 1's passive checks (SEC-015, SEC-016). Pure: no I/O.
 // Kept SEPARATE from packages/security-exposure/patterns.ts on purpose: that table decides what the paid Launch check (SEC-011) reports, and adding to it would change what an existing ID means.
-// Rules: a recognisable prefix is "observed"; a random-looking value beside a word like secret, token or password is only "inferred". Public-by-design values are never flagged, and neither are
-// placeholders. Changing a pattern id or prefix here fails test/pattern-list.mjs until that test is updated deliberately; bump PATTERNS_VERSION with it.
+// Rules: only a recognisable prefix or form is a finding; there is no entropy rule here (mask.ts still hides random-looking values beside secret-like names). Public-by-design values are never
+// flagged, and neither are placeholders. Changing a pattern id or prefix here fails test/pattern-list.mjs until that test is updated deliberately; bump PATTERNS_VERSION with it.
 import { JWT, PRIVATE_KEY, jwtKind } from '../security-exposure/patterns.ts';
 
-export const PATTERNS_VERSION = '2026-12-01.1';
+export const PATTERNS_VERSION = '2026-12-01.2';
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 export type Label = 'observed' | 'inferred';
 export type SecretPattern = { id: string; name: string; prefixes: string[]; re: RegExp; severity: Severity; severityRule: string; label: Label };
@@ -28,7 +28,6 @@ export const PATTERNS: SecretPattern[] = [
   { id: 'private_key', name: 'Private key', prefixes: ['-----BEGIN'], re: new RegExp(PRIVATE_KEY.source, PRIVATE_KEY.flags), severity: 'critical', severityRule: 'A private key can impersonate the service it belongs to.', label: 'observed' },
   { id: 'database_url', name: 'Database connection string with a password', prefixes: ['postgres://', 'postgresql://', 'mysql://', 'mariadb://', 'mongodb://', 'mongodb+srv://', 'redis://', 'rediss://', 'amqp://', 'amqps://'], re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s:@/"'`<>\\]*:[^\s@/"'`<>\\]+@[^\s/"'`<>\\?#]+/g, severity: 'critical', severityRule: 'It holds the address and password of a database.', label: 'observed' },
 ];
-export const ENTROPY_PATTERN = { id: 'high_entropy_value', name: 'Random-looking value beside a secret-like name', severity: 'medium' as Severity, severityRule: 'Only the name and the randomness suggest it is a secret.', label: 'inferred' as Label };
 
 // ---- never flagged ----
 export const NEVER_PREFIXES = ['pk_live_', 'pk_test_', 'sb_publishable_'];
@@ -43,15 +42,6 @@ function placeholderDatabase(url: string): boolean {
   const [, , pass, host] = m;
   return PLACEHOLDER_WORDS.test(url) || /^(password|pass|secret|postgres|root|admin|test|example|\$[A-Z_]+|%s|\*+)$/i.test(pass) || /^(localhost|127\.0\.0\.1|0\.0\.0\.0|host|db|database|example\.(com|org)|[a-z]*\.example)(:\d+)?$/i.test(host);
 }
-
-// ---- the entropy rule (inferred only) ----
-const ASSIGNMENT = /([A-Za-z0-9_.-]{0,40}(?:secret|token|passw(?:or)?d|api[_-]?key|private[_-]?key|client[_-]?secret)[A-Za-z0-9_.-]{0,30})["'`]?\s*[:=]\s*["'`]([A-Za-z0-9+/_=.~-]{20,200})["'`]/gi;
-const PUBLIC_NAMES = /(csrf|xsrf|public|publishable|anon|site[_-]?key|recaptcha|turnstile|captcha|next[_-]?(?:page)?token|page[_-]?token|continuation|nonce|integrity|design[_-]?token|token[_-]?(?:type|name|url|endpoint)|password[_-]?(?:field|input|label|placeholder|reset|pattern|rule))/i;
-export function entropyOf(s: string): number {
-  const n = new Map<string, number>(); for (const c of s) n.set(c, (n.get(c) ?? 0) + 1);
-  return [...n.values()].reduce((h, k) => h - (k / s.length) * Math.log2(k / s.length), 0);
-}
-const looksRandom = (v: string) => entropyOf(v) >= 3.5 && /[A-Za-z]/.test(v) && /\d/.test(v) && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) && !/^(?:https?:|\/|\.\/)/.test(v) && !/\.(?:js|css|png|jpe?g|svg|json|html?)$/i.test(v) && !/^eyJ/.test(v);
 
 export type SecretHit = { patternId: string; name: string; severity: Severity; severityRule: string; label: Label; start: number; end: number; raw: string };
 
@@ -68,18 +58,12 @@ export function detectSecrets(text: string): SecretHit[] {
       add({ patternId: p.id, name: p.name, severity: p.severity, severityRule: p.severityRule, label: p.label }, m.index, raw);
     }
   }
-  for (const m of text.matchAll(new RegExp(ASSIGNMENT.source, ASSIGNMENT.flags))) {
-    const [all, name, value] = m;
-    if (PUBLIC_NAMES.test(name) || NEVER_PREFIXES.some((x) => value.startsWith(x)) || isPlaceholder(value) || !looksRandom(value)) continue;
-    add({ patternId: ENTROPY_PATTERN.id, name: ENTROPY_PATTERN.name, severity: ENTROPY_PATTERN.severity, severityRule: ENTROPY_PATTERN.severityRule, label: ENTROPY_PATTERN.label }, m.index + all.lastIndexOf(value), value);
-  }
   return hits.sort((a, b) => a.start - b.start);
 }
 
 /** The only form of a secret that may be kept: its well-known prefix and nothing of the value. */
 export function maskedSample(patternId: string, raw: string): string {
   if (patternId === 'private_key') return '[private key removed]';
-  if (patternId === ENTROPY_PATTERN.id) return '••••';
   const p = PATTERNS.find((x) => x.id === patternId); const prefix = p?.prefixes.find((x) => raw.startsWith(x)) ?? '';
   return `${prefix}••••`;
 }

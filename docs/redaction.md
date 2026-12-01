@@ -23,7 +23,7 @@ Only the well-known prefix is kept. Never any character after it. Public-by-desi
 never for a Supabase `anon` key or a Google `AIza` key, even though both are hidden in stored evidence.
 
 Since Build 1 the wider list in `packages/passive-checks/patterns.ts` is hidden too: `rk_test_••••`, `github_pat_••••`, `ASIA••••`, and a connection string with a password (`postgres://••••@••••/db`).
-A merely random-looking value (the passive checks' "inferred" rule) is **not** changed here, so hashes and ids stay readable. If the scan output cannot be masked and checked, the scan fails and stores nothing.
+A merely random-looking value beside a secret-like name is **not** changed here, so hashes and ids stay readable (only the passive checks' own output hides it, in `packages/passive-checks/mask.ts`, and never reports it). If the scan output cannot be masked and checked, the scan fails and stores nothing.
 
 ## Classify first, then mask
 

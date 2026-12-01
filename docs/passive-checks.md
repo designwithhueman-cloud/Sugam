@@ -25,4 +25,4 @@
 - Reflected cross-origin headers are not tested; only headers seen on an ordinary visit.
 - A `POST`-driven site loads less under the read-only guard.
 - Secrets inside images, canvases or closed shadow roots are not detected.
-- The entropy rule only ever says "inferred".
+- There is no entropy rule among the findings. A random-looking value beside a name like `secret`, `token` or `password` is hidden in this library’s output but never reported.

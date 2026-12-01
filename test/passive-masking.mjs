@@ -10,10 +10,18 @@ const text = `a="${c.stripe}" b='${c.openaiProject}' ${c.serviceJwt} ${c.supabas
 const m = maskText(text);
 const raws = [c.stripe, c.openaiProject, c.serviceJwt, c.supabaseSecret, c.privateKey.split('\n')[1], dbpass, email];
 check('no raw secret, password or address survives', raws.every((r) => !m.text.includes(r)), m.text.slice(0, 120));
-check('what was found is described without the value', m.found.length === 7 && m.found.every((f) => raws.every((r) => !JSON.stringify(f).includes(r))), m.found.map((f) => `${f.patternId}:${f.sample}`).join(' '));
+check('what was found is described without the value', m.found.length === 6 && m.found.every((f) => raws.every((r) => !JSON.stringify(f).includes(r))), m.found.map((f) => `${f.patternId}:${f.sample}`).join(' '));
 check('public values are left readable', m.text.includes('pk_live_') && m.text.includes(c.anonJwt));
 check('masking twice gives the same result as once', maskText(m.text).text === m.text && maskText(m.text).found.length === 0);
 check('emails and phones are kept only as shapes', findEmails(text).length === 1 && maskEmail(email) === 'j•••@•••.com' && maskPhone('+1 (416) 555-0173') === '••• ••73');
+
+// ---- random-looking values: hidden, never a finding ----
+const v = ['Zq8', 'Lm2Xv9Tr4Bn7Ks1Wp6Yd3Hf5Gj0'].join('');
+const FORMS = { 'JSON client_secret': `{"client_secret":"${v}"}`, 'a script apiKey': `const apiKey = "${v}";`, 'password:': `password: "${v}"`, 'a token name': `my_service_token_v2 = "${v}"` };
+for (const [name, s] of Object.entries(FORMS)) { const one = maskText(s); check(`hidden, and not reported: ${name}`, !one.text.includes(v) && one.text.includes('••••') && one.found.length === 0 && maskText(one.text).text === one.text, one.text); }
+const { sec015 } = await import('../packages/passive-checks/secrets.ts');
+const clean = sec015({ pages: [{ url: 'https://x.test/', html: Object.values(FORMS).join('\n') }], scripts: [], sourceMaps: [], requests: [] }, { fingerprint: () => 'fp1_x' });
+check('SEC-015 reports nothing for them', clean.findings.length === 0, clean.status);
 
 // ---- fail closed ----
 const stored = safeToStore({ evidence: [{ line: `key ${c.stripe}` }], [`key ${c.github}`]: 'v', n: 3, when: null });
