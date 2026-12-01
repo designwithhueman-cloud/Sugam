@@ -256,5 +256,15 @@ async function submitUrl(page, label, viaKeyboard) {
   check('the rest stays behind an account and paid plans', t.includes('Create a free account'));
   await ctx.close();
 }
+// ---------------- a dropped connection gives the button back
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); const page = await ctx.newPage(); await page.goto(home);
+  await page.route('**/api/scans', (route) => route.abort('failed'));
+  await page.locator('#hero-url').fill(FIXTURE); await page.getByRole('button', { name: /Scan my page free/ }).first().click();
+  const said = await page.getByText('We could not reach Avara. Check your connection and try again.').first().waitFor({ timeout: 10000 }).then(() => true, () => false);
+  const usable = await page.getByRole('button', { name: /Scan my page free/ }).first().isEnabled().catch(() => false);
+  check('a dropped connection says so and leaves the scan button usable, not stuck on Starting', said && usable, `message ${said}, button ${usable}`);
+  await ctx.close();
+}
 await browser.close();
 const failed = results.filter((r) => !r).length; console.log(failed ? `\n${failed} FAILED` : '\nAll passed'); process.exit(failed ? 1 : 0);

@@ -19,7 +19,9 @@ export function ScanBar({ idPrefix, sampleHref = '#repair', sampleLabel = 'See a
   // Signed-in scans go to the project that tracks the site, so what changed since the last check stays in one place.
   async function submit(projectId?: string) {
     setBusy(true);
-    const r = await fetch('/api/scans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, standard: std, goal: goal.trim() || undefined, ...(projectId ? { projectId } : {}), ...(org ? { org } : {}) }) });
+    // A dropped connection must give the button back, not leave it on "Starting…" for good.
+    const r = await fetch('/api/scans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, standard: std, goal: goal.trim() || undefined, ...(projectId ? { projectId } : {}), ...(org ? { org } : {}) }) }).catch(() => null);
+    if (!r) { setErr('We could not reach Avara. Check your connection and try again.'); setBusy(false); input.current?.focus(); return; }
     const j = await r.json().catch(() => ({}));
     if (r.status === 409 && j.error === 'choose_project') { setChoices(j.choices); setBusy(false); return; }
     if (!r.ok) { setErr(j.message || 'The scan could not start.'); setBusy(false); input.current?.focus(); return; }

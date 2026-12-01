@@ -29,6 +29,7 @@ export function ReportView({ report, readOnly = false, initialIssueId, filters }
   const [pulse, setPulse] = React.useState(0);
   const [share, setShare] = React.useState<string | null>(null);
   const [announce, setAnnounce] = React.useState('');
+  const [shareError, setShareError] = React.useState('');
   const viewer = React.useRef<PinViewerHandle>(null);
   const cards = React.useRef(new Map<string, HTMLElement>());
   const viewport = report.viewports.find((v) => v.viewport === vp) ?? report.viewports[0];
@@ -80,9 +81,10 @@ export function ReportView({ report, readOnly = false, initialIssueId, filters }
         </div>
         {!readOnly && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={action} onClick={async () => { const r = await fetch(`/api/scans/${report.id}/share`, { method: 'POST' }); const j = await r.json(); if (r.ok) { setShare(j.url); await navigator.clipboard.writeText(j.url).catch(() => {}); setAnnounce('Client link created and copied.'); } }}><Link2 aria-hidden className="size-4" />Client link</button>
+            <button type="button" className={action} onClick={async () => { setShareError(''); const r = await fetch(`/api/scans/${report.id}/share`, { method: 'POST' }).catch(() => null); const j = await r?.json().catch(() => null); if (!r?.ok || !j?.url) { setShareError(j?.message || 'Could not create a link. Try again.'); return; } setShare(j.url); await navigator.clipboard.writeText(j.url).catch(() => {}); setAnnounce('Client link created and copied.'); }}><Link2 aria-hidden className="size-4" />Client link</button>
             <a className={action} href={`/api/scans/${report.id}/export?format=csv`}><Download aria-hidden className="size-4" />CSV</a>
             <a className={action} href={`/api/scans/${report.id}/export?format=sarif`}><Download aria-hidden className="size-4" />SARIF</a>
+            {shareError && <p role="alert" className="w-full text-sm font-semibold text-[#7a1f0b]">{shareError}</p>}
           </div>
         )}
         {filterNote && <p className="basis-full rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{filterNote}</p>}
