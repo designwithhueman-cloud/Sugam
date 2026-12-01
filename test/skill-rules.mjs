@@ -1,32 +1,45 @@
-// The Accessibility skill must agree with the rules it describes: its table is exactly what the generator makes from the rule file, its counts and
-// score marks match the rule and admission records, everything it names exists, and only the project's own skills are tracked by git.
-// Run: node --experimental-strip-types test/skill-rules.mjs
+// The project skills must agree with the code they describe: each rule summary is exactly what the generator makes, every ID and path they name
+// exists, borrowed ideas are pinned to a repository, commit and licence, no skill tells an agent to fetch or install anything, and only these
+// skill folders are tracked under .claude. Run: node --experimental-strip-types test/skill-rules.mjs
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
-import { SKILLS, render, readRules } from '../scripts/gen-skill-rules.mjs';
+import { SKILLS, SECURITY, render, withBlock, readRules, securityChecks } from '../scripts/gen-skill-rules.mjs';
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
-const { ruleLoader } = await import('../src/engines/rule-engine/RuleLoader.ts');
 
-const [{ rules: source, skill }] = SKILLS; const rules = readRules(source); const table = fs.readFileSync(`${skill}/rules.md`, 'utf8'); const text = fs.readFileSync(`${skill}/SKILL.md`, 'utf8');
-check('rules.md is exactly what the generator makes from the rule file (run node scripts/gen-skill-rules.mjs)', table === render(rules, source));
-const edited = rules.map((r, i) => (i ? r : { ...r, severity: r.severity === 'low' ? 'high' : 'low' }));
-check('a changed rule would make rules.md out of date', render(edited, source) !== table);
-const rows = table.split('\n').filter((l) => /^\| [A-Z0-9]+-\d{3} \|/.test(l)).map((l) => l.split('|').map((c) => c.trim()));
-check('every rule has exactly one row, and there are no others', rows.length === rules.length && new Set(rows.map((r) => r[1])).size === rules.length && rules.every((r) => rows.some((x) => x[1] === r.ruleId)), `${rows.length}/${rules.length}`);
-const who = rows.reduce((n, r) => ({ ...n, [r[3]]: (n[r[3]] ?? 0) + 1 }), {});
-check('19 decided by code, 2 by the AI review, 1 by a person', who.Code === 19 && who['AI review'] === 2 && who.Person === 1, JSON.stringify(who));
-const marked = rows.filter((r) => r[5] === 'Yes').map((r) => r[1]).sort();
-const admitted = JSON.parse(fs.readFileSync('src/rules/_admissions.json', 'utf8')).rules.map((a) => a.ruleId).filter((id) => rules.some((r) => r.ruleId === id)).sort();
-const loaded = ruleLoader().loadAllRules({ includeDisabled: true }).filter((r) => r.scoreEligible && rules.some((x) => x.ruleId === r.ruleId)).map((r) => r.ruleId).sort();
-check('the 12 rules marked as counting are the ones with an admission, and the ones the loader scores', marked.length === 12 && String(marked) === String(admitted) && String(marked) === String(loaded), `${marked.length} marked, ${admitted.length} admitted, ${loaded.length} loaded`);
-
-const ids = [...new Set(text.match(/A11Y-\d{3}/g) ?? [])];
-check('every rule ID named in SKILL.md exists', ids.length > 0 && ids.every((id) => rules.some((r) => r.ruleId === id)), ids.join());
-const paths = [...new Set([...text.matchAll(/`(?:node )?((?:src|lib|test|scripts|docs|skills|fixture)\/[A-Za-z0-9_.\/-]+)`/g)].map((m) => m[1]))];
-check('every file path named in SKILL.md exists', paths.length >= 10 && paths.every((p) => fs.existsSync(p)), paths.filter((p) => !fs.existsSync(p)).join() || `${paths.length} paths`);
-const front = /^---\nname: avara-accessibility\ndescription: .{40,}\n---\n/.test(text); const lines = text.trimEnd().split('\n').length;
-check('SKILL.md has its name and description, stays within 80 lines and copies no table', front && lines <= 80 && !/^\|/m.test(text), `${lines} lines`);
-
+const ruleFiles = fs.readdirSync('src/rules').filter((f) => f.endsWith('.json') && !f.startsWith('_')).map((f) => `src/rules/${f}`);
+const { passive, launch } = securityChecks();
+const known = new Set([...ruleFiles.flatMap((f) => readRules(f).map((r) => r.ruleId)), ...passive.map((c) => c.id), ...launch.map((c) => c.id)]);
+const admitted = new Set(JSON.parse(fs.readFileSync('src/rules/_admissions.json', 'utf8')).rules.map((a) => a.ruleId));
+const covered = SKILLS.flatMap((s) => s.files);
+check('no rule file is covered twice', new Set(covered).size === covered.length);
+check('the folders under .claude/skills are exactly the listed skills', String(fs.readdirSync('.claude/skills').sort()) === String(SKILLS.map((s) => s.name).sort()), fs.readdirSync('.claude/skills').join());
+if (process.argv.includes('--complete') || SKILLS.length === 4) {
+  check('every rule file and the security checks belong to a skill', [...ruleFiles, SECURITY[0]].every((f) => covered.includes(f)), [...ruleFiles, SECURITY[0]].filter((f) => !covered.includes(f)).join());
+  check('the security summary lists SEC-001 to SEC-014', passive.length === 10 && launch.length === 4, `${passive.length}+${launch.length}`);
+}
 const ignored = (p) => spawnSync('git', ['check-ignore', '-q', '--no-index', p]).status === 0;
-check('the skill is tracked by git', !ignored(`${skill}/SKILL.md`) && !ignored(`${skill}/rules.md`));
+
+for (const s of SKILLS) {
+  const dir = `.claude/skills/${s.name}`; const text = fs.readFileSync(`${dir}/SKILL.md`, 'utf8'); const t = (n, ok, x) => check(`${s.name}: ${n}`, ok, x);
+  t('the rule summary is exactly what the generator makes (run node scripts/gen-skill-rules.mjs)', text === withBlock(text, render(s)));
+  const files = s.files.filter((f) => f !== SECURITY[0]);
+  if (files.length) {
+    const edited = (f) => readRules(f).map((r, i) => (i ? r : { ...r, scoreEligible: !r.scoreEligible }));
+    t('a changed rule would make the summary out of date', withBlock(text, render(s, edited)) !== text);
+    const marked = files.flatMap((f) => readRules(f).filter((r) => r.scoreEligible).map((r) => r.ruleId));
+    t('every rule shown as counting toward the score has an admission', marked.every((id) => admitted.has(id)) && files.flatMap((f) => readRules(f)).filter((r) => admitted.has(r.ruleId)).every((r) => marked.includes(r.ruleId)), `${marked.length}`);
+  }
+  const ids = [...new Set(text.match(/\b(?:A11Y|PC|UX|MOB|TRUST|DESIGN|CONV|PERF|DIFF|SEC)-\d{3}\b/g) ?? [])];
+  t('every rule ID it names exists', ids.length > 0 && ids.every((id) => known.has(id)), ids.filter((id) => !known.has(id)).join());
+  const paths = [...new Set([...text.matchAll(/`(?:node )?((?:src|lib|test|scripts|docs|skills|fixture|packages|scanner|vendor|analysis)\/[A-Za-z0-9_.\/-]+)`/g)].map((m) => m[1]))];
+  t('every file path it names exists', paths.length >= 3 && paths.every((p) => fs.existsSync(p)), paths.filter((p) => !fs.existsSync(p)).join() || `${paths.length} paths`);
+  const lines = text.trimEnd().split('\n').length;
+  t('it has its folder’s name and a description, and stays within 80 lines', new RegExp(`^---\\nname: ${s.name}\\ndescription: .{40,}\\n---\\n`).test(text) && lines <= 80, `${lines} lines`);
+  const borrowed = text.split('\n').filter((l) => /^- Borrowed/.test(l));
+  t('each borrowed idea names the repository, commit and licence', borrowed.every((l) => /[\w.-]+\/[\w.-]+@[0-9a-f]{40} \((MIT|Apache-2\.0|CC-BY-4\.0)\)/.test(l)), `${borrowed.length} borrowed`);
+  t('it tells no one to fetch instructions or install anything', !/\bnpx |\bnpm (i|install)\b|\bpip install\b|\bcurl |WebFetch|fetch the latest/i.test(text));
+  const claims = text.split('\n').filter((l) => /\b(compliant|compliance|complies|conforms|conformance|secure|safe)\b/i.test(l) && !/\b(never|not|no)\b/i.test(l));
+  t('it makes no compliance or safety claim', claims.length === 0, claims.join(' | ').slice(0, 160));
+  t('it is tracked by git', !ignored(`${dir}/SKILL.md`));
+}
 check('everything else under .claude stays ignored', ['.claude/launch.json', '.claude/settings.local.json', '.claude/worktrees/x/file.ts', '.claude/skills/someone-elses/SKILL.md'].every(ignored));
 console.log(`${results.filter(Boolean).length} passed, ${results.filter((x) => !x).length} failed`); process.exit(results.every(Boolean) ? 0 : 1);

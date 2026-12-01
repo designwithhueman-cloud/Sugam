@@ -20,7 +20,7 @@ Logs are in `.data/test-run/logs/`, a summary in `.data/test-run/results.json`.
 | **server** (28 runs) | A browser, a built app (`npm run build`), and the seeded database (built on first use). | Every test gets its **own** app server (port 3390) on a **fresh copy** of the seeded database, so scan rate limits and leftover data from one test cannot fail the next. Includes the AI tests against the simulated model (`test/support/gemini-stub.mjs`) and the Launch check test. |
 | **docker** (2) | Docker running and the `avara-browser-worker` image. | `browser-worker-container` needs only Docker; `flows-api` also gets its own app server. If Docker or the image is missing, these are printed as `SKIP` with the reason. They are never dropped silently. |
 
-`skill-rules` (in-process) fails when a category skill's `rules.md` no longer matches its rule file; regenerate it with `node scripts/gen-skill-rules.mjs`.
+`skill-rules` (in-process) fails when the rule summary in a project skill (`.claude/skills/`) no longer matches the rules; regenerate it with `node scripts/gen-skill-rules.mjs`.
 
 ## Tests that are never run by `test:all`
 

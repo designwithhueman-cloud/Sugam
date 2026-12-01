@@ -16,5 +16,8 @@ deploy/production.env
 .claude/*
 !.claude/skills/
 .claude/skills/*
-!.claude/skills/avara-*/
+!.claude/skills/design-systems-ui/
+!.claude/skills/ux-accessibility/
+!.claude/skills/web-security/
+!.claude/skills/conversion-growth/
 _d2.mjs
