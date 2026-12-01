@@ -38,7 +38,7 @@ check('the site’s own requests, databases, payments and look-alike hosts still
 
 // ---- replays only read ----
 const http = await import('node:http'); const writes = { 4491: [], 4492: [] };
-const html = `<!doctype html><title>t</title><p id="out"></p><button id="send">Refresh preview</button><button id="dead">Dead</button><script>
+let html = `<!doctype html><title>t</title><p id="out"></p><button id="send">Refresh preview</button><button id="dead">Dead</button><script>
 document.getElementById('send').onclick = async () => { try { await fetch('/api', { method: 'POST', body: 'x' }); document.getElementById('out').textContent = 'saved'; } catch (e) {} fetch('http://127.0.0.1:4492/api', { method: 'POST', mode: 'no-cors', body: 'y' }).catch(() => {}); };
 document.getElementById('dead').onclick = () => { navigator.sendBeacon('/beacon', 'z'); };</script>`;
 const servers = [4491, 4492].map((port) => { const s = http.createServer((q, res) => { if (!['GET', 'HEAD', 'OPTIONS'].includes(q.method)) writes[port].push(`${q.method} ${q.url}`); res.writeHead(200, { 'content-type': 'text/html' }); res.end(q.url === '/' ? html : 'ok'); }); return s; });
@@ -50,7 +50,28 @@ check('a step that fails after a write was refused is “blocked” (could not c
 const dead = await runFlow(mk('dead', [{ id: 'dead', action: 'click', selector: '#dead', expect: [{ type: 'visible', selector: '#never' }] }], P), { assertWaitMs: 1500 });
 check('a refused beacon does not excuse a real breakage: still “failed”', dead.status === 'failed', `${dead.status}: ${dead.steps.at(-1).error}`);
 const login = await runFlow(mk('login', send, P), { testLogin: true, assertWaitMs: 1500 });
-check('a test login on this computer may write to its own origin only, never to another', login.status === 'passed' && writes[4491].includes('POST /api') && writes[4492].length === 0, `${login.status} ${JSON.stringify(writes)}`);
+// The same click also tries a second address; that one is refused, so the run is "blocked" (could not check) even though its own write arrived.
+check('a test login on this computer may write to its own origin only, never to another', login.status === 'blocked' && writes[4491].includes('POST /api') && writes[4492].length === 0 && /^Request refused: /.test(login.steps.find((s) => s.stepId === 'send').error ?? ''), `${login.status} ${JSON.stringify(writes)}`);
+// A click that sends data and then LOOKS fine must not be reported as a pass: the server never got it.
+html = `<!doctype html><title>t</title><p id="out"></p><button id="add">Add to list</button><button id="open">Show more</button><button id="count">Count this</button><script>
+fetch('/on-load', { method: 'POST', body: 'a' }).catch(() => {});
+document.getElementById('add').onclick = () => { document.getElementById('out').textContent = 'Added'; fetch('/add', { method: 'POST', body: 'x' }).catch(() => {}); };
+document.getElementById('open').onclick = () => { document.getElementById('out').textContent = 'More'; };
+document.getElementById('count').onclick = () => { document.getElementById('out').textContent = 'Counted'; navigator.sendBeacon('/beacon', 'z'); };</script>`;
+const says = (id, value) => ({ id, action: 'click', selector: `#${id}`, expect: [{ type: 'text_contains', selector: '#out', text: value }] });
+const optimistic = await runFlow(mk('optimistic', [says('add', 'Added'), says('open', 'More')], P), { assertWaitMs: 1500 });
+const added = optimistic.steps.find((s) => s.stepId === 'add');
+check('a click whose request was refused is not a plain pass: the run is “blocked” and the step says a request was refused', optimistic.status === 'blocked' && added.status === 'blocked' && /^Request refused: /.test(added.error ?? ''), `${optimistic.status}: ${added.status} ${added.error}`);
+check('…the later steps still run, and a step that sent nothing passes', optimistic.steps.find((s) => s.stepId === 'open').status === 'passed');
+const quiet = await runFlow(mk('quiet', [says('open', 'More'), says('count', 'Counted')], P), { assertWaitMs: 1500 });
+check('a request made while the page loads, or a beacon, does not stop a run from passing', quiet.status === 'passed', `${quiet.status}: ${quiet.steps.map((s) => `${s.stepId}:${s.status}`).join(' ')}`);
+const { blockedSummary, plainStep, compareRuns } = await import('../packages/flow-engine/insights.ts');
+const said = blockedSummary(optimistic);
+check('the summary says what happened in plain words, not “a safety rule stopped it”', /tried to send data/.test(said?.sentence ?? '') && !/safety rule|stopped before/.test(said?.sentence ?? ''), said?.sentence);
+check('…and so does the step', /tried to send data/.test(plainStep(added) ?? ''), plainStep(added));
+const cmp = compareRuns(quiet, optimistic);
+check('…and comparing with an earlier pass calls it neither a regression nor a recovery', cmp.result === 'could_not_verify' && cmp.steps.every((c) => c.outcome !== 'skipped_for_safety'), `${cmp.result} ${JSON.stringify(cmp.steps)}`);
+
 for (const s of servers) { s.closeAllConnections(); s.close(); }
 
 const failed = results.filter((x) => !x).length; console.log(failed ? `\n${failed} FAILED` : '\nAll passed'); process.exit(failed ? 1 : 0);
