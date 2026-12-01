@@ -10,19 +10,19 @@ export { jwtPayload } from './patterns.ts';
 
 export type Severity = 'critical' | 'high' | 'medium';
 export type ExposureResult = { id: 'SEC-011' | 'SEC-012' | 'SEC-013' | 'SEC-014'; title: string; status: 'pass' | 'flag' | 'unverified'; severity: Severity | null; active: boolean; plain: string; fix: string; yourself?: string; evidence: string[] };   // fix: a message to paste into the AI builder; yourself: what only the owner can do
-export type AuditOptions = { active: boolean; fetchImpl?: typeof fetch; supabaseBaseFor?: (ref: string) => string | null };   // supabaseBaseFor: tests only
+export type AuditOptions = { active: boolean; fetchImpl?: typeof fetch; supabaseBaseFor?: (ref: string) => string | null; inactiveReason?: string };   // supabaseBaseFor: tests only
 
 const MAX_BODY = 3_000_000, TIMEOUT = 6000;
 const text = (b: Buffer) => b.toString('utf8');
 const mask = (s: string) => `${s.slice(0, 5)}… (${s.length} characters)`;   // never keep a whole secret
 
 /** GET with the scanner's address guard on every hop. Returns null when blocked or unreachable. */
-export async function guardedGet(url: string, init: { headers?: Record<string, string> } = {}, f: typeof fetch = fetch): Promise<{ status: number; type: string; body: string; url: string } | null> {
+export async function guardedGet(url: string, init: { headers?: Record<string, string>; timeoutMs?: number } = {}, f: typeof fetch = fetch): Promise<{ status: number; type: string; body: string; url: string } | null> {
   let cur = url;
   for (let hop = 0; hop < 3; hop++) {
     try {
       await checkUrl(cur);
-      const r = await f(cur, { method: 'GET', redirect: 'manual', headers: { 'user-agent': 'AvaraCheck/1.0', accept: '*/*', ...(init.headers ?? {}) }, signal: AbortSignal.timeout(TIMEOUT) });
+      const r = await f(cur, { method: 'GET', redirect: 'manual', headers: { 'user-agent': 'AvaraCheck/1.0', accept: '*/*', ...(init.headers ?? {}) }, signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT) });
       if ([301, 302, 303, 307, 308].includes(r.status)) { const loc = r.headers.get('location'); if (!loc) return null; cur = new URL(loc, cur).toString(); continue; }
       const chunks: Buffer[] = []; let n = 0; const reader = r.body?.getReader();
       if (reader) for (;;) { const { done, value } = await reader.read(); if (done) break; n += value.length; if (n > MAX_BODY) { await reader.cancel(); break; } chunks.push(Buffer.from(value)); }
@@ -89,7 +89,7 @@ export async function auditSite(url: string, o: AuditOptions): Promise<ExposureR
     : { id: 'SEC-011', title: 'Secret keys in your site’s code', status: 'pass', severity: null, active: false, plain: 'No secret keys were found in your site’s code.', fix: '', evidence: [`Read ${code.length} file${code.length === 1 ? '' : 's'}.`] });
 
   if (!o.active) {
-    const msg = 'Run this after you confirm you own the site. It makes a few extra read-only requests.';
+    const msg = o.inactiveReason ?? 'Run this after you confirm you own the site. It makes a few extra read-only requests.';
     return [...out, need('SEC-012', 'Private files left public', true, msg), need('SEC-013', 'Your source code is public', true, msg), need('SEC-014', 'Database tables anyone can read', true, msg)];
   }
 

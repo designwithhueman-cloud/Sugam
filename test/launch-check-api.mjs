@@ -76,5 +76,10 @@ const r4 = await call(agency.rq, 'POST', API, {}); const ch4 = Object.fromEntrie
 check('a new mistake is reported as “new”, and everything else stays unchanged', ch4['SEC-012'] === 'new' && !Object.entries(ch4).some(([id, o]) => id !== 'SEC-012' && o !== undefined), JSON.stringify(ch4));
 check('history is kept: GET lists the runs, newest first', (await call(agency.rq, 'GET', API)).body?.runs?.length >= 4);
 
+// ---- proof is read again before every run: take the line off the site and the extra checks stop ----
+fx.state.token = ''; await sleep(21000);
+const r5 = await call(agency.rq, 'POST', API, {}); const run5 = r5.body?.run;
+check('with the line removed, the next run is passive: the three extra checks are not run, and it says why', r5.status === 200 && run5?.active === false && ['SEC-012', 'SEC-013', 'SEC-014'].every((i) => byId(run5, i).status === 'unverified' && /could not confirm your verification line/.test(byId(run5, i).plain)), run5?.results.map((x) => `${x.id}:${x.status}`).join(' '));
+
 await b.close(); fx.close();
 const failed = results.filter((x) => !x).length; console.log(`\n${results.length - failed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

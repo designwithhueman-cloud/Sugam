@@ -5,7 +5,7 @@ import { planForProject } from '../entitlements.ts';
 import { getDb, schema } from '../db/index.ts';
 import { auditSite, compareExposure, verdict, type ExposureResult } from '../../packages/security-exposure/index.ts';
 import { BlockedUrlError, checkUrl } from '../net/guard.ts';
-import { isVerified, originOf } from './ownership.ts';
+import { checkOwnership, isVerified, originOf } from './ownership.ts';
 import { redactDeep } from './redact.ts';
 
 const last = new Map<string, number>();   // one run per project every 20 seconds, in this process
@@ -18,9 +18,12 @@ export async function runExposureCheck(project: { id: string; liveUrl: string | 
   if (Date.now() - (last.get(project.id) ?? 0) < 20_000) return { ok: false, status: 429, error: 'too_soon', message: 'Please wait a few seconds before checking again.' };
   last.set(project.id, Date.now());
   const db = await getDb();
-  const active = await isVerified(project.id, originOf(project.liveUrl));   // the extra requests run only for a verified owner
+  // The extra requests run only for an owner whose proof is still on the live site NOW, not just once in the past. A site that cannot be read keeps its stored record; this run stays passive.
+  const proof = (await isVerified(project.id, originOf(project.liveUrl))) ? await checkOwnership(project.id, project.liveUrl) : null;
+  const active = proof?.ok === true;
+  const inactiveReason = proof && !proof.ok ? `These checks did not run: we could not confirm your verification line on your live site just now. ${proof.message}` : undefined;
   const testBase = process.env.ALLOW_PRIVATE_HOSTS ? process.env.LC_TEST_SUPABASE_BASE : undefined;   // tests only: points the database check at a fixture; unset in production
-  const results = await auditSite(project.liveUrl, { active, ...(testBase ? { supabaseBaseFor: () => testBase } : {}) });
+  const results = await auditSite(project.liveUrl, { active, inactiveReason, ...(testBase ? { supabaseBaseFor: () => testBase } : {}) });
   const [prev] = await db.select().from(schema.exposureRuns).where(eq(schema.exposureRuns.projectId, project.id)).orderBy(desc(schema.exposureRuns.createdAt)).limit(1);
   const [row] = await db.insert(schema.exposureRuns).values({ projectId: project.id, url: project.liveUrl, active, results: redactDeep(results) as unknown as Record<string, unknown>[], createdBy: userId }).returning();
   const changes = prev && prev.url === project.liveUrl ? compareExposure(prev.results as unknown as ExposureResult[], results) : [];

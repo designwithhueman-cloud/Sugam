@@ -8,6 +8,7 @@ const TOKEN = 'avara-verify-attacker-or-owner-token'; const TAG = `<meta name="a
 const page = (head = '', body = '') => `<!doctype html><html><head><meta charset="utf-8"><title>t</title>${head}</head><body>${body}</body></html>`;
 const site = { a: {}, b: {} };
 const serve = (name, port) => new Promise((r) => { const s = http.createServer((q, res) => { const u = new URL(q.url, 'http://x'); const hit = site[name][u.pathname];
+  if (hit?.hang) return;
   if (u.pathname === '/redirect') { res.writeHead(302, { location: u.searchParams.get('to') }); return res.end(); }
   if (!hit) { res.writeHead(404, { 'content-type': 'text/html' }); return res.end(page(site[name].notFoundHead ?? '')); }
   if (hit.to) { res.writeHead(hit.status ?? 302, { location: hit.to }); return res.end(); }
@@ -28,6 +29,13 @@ await expectRefused('a tag inside a comment or a script in the head does not cou
 await expectRefused('a tag on an error page does not count', `${VICTIM}/`, () => { site.a['/'] = { body: page(TAG), status: 404 }; });
 await expectRefused('another person’s token does not count', `${VICTIM}/`, () => { site.a['/'] = { body: page('<meta name="avara-site-verification" content="avara-verify-someone-else">') }; });
 
+// ---- tags a text search would accept but a browser does not read as the page's own <meta> ----
+await expectRefused('a tag written inside another element’s attribute does not count', `${VICTIM}/`, () => { site.a['/'] = { body: page(`<link rel="x" title='${TAG}'>`) }; });
+await expectRefused('a tag inside <svg> does not count', `${VICTIM}/`, () => { site.a['/'] = { body: page(`<svg><desc>${TAG}</desc></svg>`) }; });
+await expectRefused('a tag inside <template> or <noscript> does not count', `${VICTIM}/`, () => { site.a['/'] = { body: page(`<template>${TAG}</template><noscript>${TAG}</noscript>`) }; });
+{ reset(); site.a['/'] = { hang: true }; site.a['/avara-verification.txt'] = { hang: true }; const t0 = Date.now(); const slow = await findProof(`${VICTIM}/`, TOKEN, { deadlineMs: 1500 }); const ms = Date.now() - t0;
+  check('a site that never answers is given up on at the deadline, with a plain reason, and proves nothing', slow.ok === false && ms < 4000 && /too long|could not reach/i.test(slow.message), `${ms} ms: ${slow.message}`); }
+
 reset(); site.a['/'] = { body: page(TAG) }; let r = await findProof(`${VICTIM}/`, TOKEN);
 check('the tag in the home page’s head proves that origin', r.ok && r.method === 'meta' && r.origin === VICTIM, JSON.stringify(r));
 r = await findProof(`${VICTIM}/pricing?x=1`, TOKEN); check('a live address with a path still reads the home page', r.ok && r.origin === VICTIM);
@@ -37,5 +45,5 @@ reset(); site.a['/avara-verification.txt'] = { body: `${TOKEN}\n`, type: 'text/p
 check('the verification file at exactly that address proves the origin', r.ok && r.method === 'file' && r.origin === VICTIM, JSON.stringify(r));
 reset(); site.a['/'] = { to: `${OTHER}/` }; r = await findProof(`${VICTIM}/`, TOKEN);
 check('when the address moves elsewhere, the message says where, so the owner can use that address', r.ok === false && r.message.includes(OTHER), r.message);
-for (const s of servers) s.close();
+for (const s of servers) { s.closeAllConnections?.(); s.close(); }
 console.log(`${results.filter(Boolean).length} passed, ${results.filter((x) => !x).length} failed`); process.exit(results.every(Boolean) ? 0 : 1);
