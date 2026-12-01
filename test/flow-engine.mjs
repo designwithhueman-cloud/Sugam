@@ -38,7 +38,7 @@ check('the site’s own requests, databases, payments and look-alike hosts still
 
 // ---- replays only read ----
 const http = await import('node:http'); const writes = { 4491: [], 4492: [] };
-const html = `<!doctype html><title>t</title><p id="out"></p><button id="send">Send</button><button id="dead">Dead</button><script>
+const html = `<!doctype html><title>t</title><p id="out"></p><button id="send">Refresh preview</button><button id="dead">Dead</button><script>
 document.getElementById('send').onclick = async () => { try { await fetch('/api', { method: 'POST', body: 'x' }); document.getElementById('out').textContent = 'saved'; } catch (e) {} fetch('http://127.0.0.1:4492/api', { method: 'POST', mode: 'no-cors', body: 'y' }).catch(() => {}); };
 document.getElementById('dead').onclick = () => { navigator.sendBeacon('/beacon', 'z'); };</script>`;
 const servers = [4491, 4492].map((port) => { const s = http.createServer((q, res) => { if (!['GET', 'HEAD', 'OPTIONS'].includes(q.method)) writes[port].push(`${q.method} ${q.url}`); res.writeHead(200, { 'content-type': 'text/html' }); res.end(q.url === '/' ? html : 'ok'); }); return s; });
