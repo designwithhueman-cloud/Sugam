@@ -7,10 +7,12 @@ import type { Observation } from './observation.ts';
 import { sec015, sec016 } from './secrets.ts';
 import { sec017, sec018, sec019 } from './exposed.ts';
 import { sec020, sec021, sec022 } from './transport.ts';
+import { sec023, sec024, sec025, sec026, sec027, sec028, sec029 } from './account.ts';
+import { sec030, sec031, sec032, sec033, sec034 } from './payment.ts';
 
 export const VERDICTS = ['Exposure found', 'No exposure found in checks run', 'Could not check'] as const;
 export type Verdict = (typeof VERDICTS)[number];
-export const CHECKS: Check[] = [sec015, sec016, sec017, sec018, sec019, sec020, sec021, sec022];
+export const CHECKS: Check[] = [sec015, sec016, sec017, sec018, sec019, sec020, sec021, sec022, sec023, sec024, sec025, sec026, sec027, sec028, sec029, sec030, sec031, sec032, sec033, sec034];
 /** Said on every report, whatever was found. */
 export const ALWAYS_NOT_CHECKED = ['Not checked: database and storage exposure (requires ownership verification)', 'Not checked: fixed private files such as /.env and /.git (requires ownership verification)'];
 export type PassiveReport = { patternsVersion: string; verdict: Verdict; results: CheckResult[]; notChecked: string[]; limits: string[] };
