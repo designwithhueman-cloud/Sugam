@@ -39,5 +39,20 @@ for (const s of SKILLS) {
   t('it makes no compliance or safety claim', claims.length === 0, claims.join(' | ').slice(0, 160));
   t('it is tracked by git', !ignored(`${dir}/SKILL.md`));
 }
+for (const s of SKILLS) {
+  const dir = `.claude/skills/${s.name}`; const list = fs.readFileSync(`${dir}/references/checklist.md`, 'utf8'); const t = (n, ok, x) => check(`${s.name} checklist: ${n}`, ok, x);
+  t('linked from SKILL.md, tracked, and says the rule files decide', fs.readFileSync(`${dir}/SKILL.md`, 'utf8').includes('(references/checklist.md)') && !ignored(`${dir}/references/checklist.md`) && /The rule files decide/.test(list));
+  const ids = [...new Set(list.match(/\b(?:A11Y|PC|UX|MOB|TRUST|DESIGN|CONV|PERF|DIFF|SEC)-\d{3}\b/g) ?? [])];
+  t('every rule ID it names exists, and it cites its sources', ids.length >= 5 && ids.every((id) => known.has(id)) && /https:\/\//.test(list), ids.filter((id) => !known.has(id)).join() || `${ids.length} IDs`);
+  const lines = list.trimEnd().split('\n').length; const claims = list.split('\n').filter((l) => /\b(compliant|compliance|complies|conforms|conformance|secure|safe)\b/i.test(l) && !/\b(never|not|no)\b/i.test(l));
+  t('short, with no fetch or install instructions and no compliance or safety claim', lines <= 80 && !/\bnpx |\bnpm (i|install)\b|\bpip install\b|\bcurl |WebFetch|fetch the latest/i.test(list) && !claims.length, claims.join(' | ').slice(0, 120) || `${lines} lines`);
+}
+const heuristics = fs.readFileSync('.claude/skills/ux-workflow/references/checklist.md', 'utf8'); const wrong = [];
+for (let n = 1; n <= 10; n++) {
+  const line = heuristics.split('\n').find((l) => l.startsWith(`- H${n} `)) ?? '';
+  const cited = readRules('src/rules/ux.json').filter((r) => r.source === `Nielsen usability heuristic ${n}`).map((r) => r.ruleId).sort();
+  const listed = (line.match(/UX-\d{3}/g) ?? []).sort(); if (!line || String(cited) !== String(listed)) wrong.push(`H${n}: rules ${cited} / listed ${listed}`);
+}
+check('each heuristic lists exactly the UX rules whose recorded source is that heuristic', !wrong.length, wrong.join('; '));
 check('everything else under .claude stays ignored', ['.claude/launch.json', '.claude/settings.local.json', '.claude/worktrees/x/file.ts', '.claude/skills/someone-elses/SKILL.md'].every(ignored));
 console.log(`${results.filter(Boolean).length} passed, ${results.filter((x) => !x).length} failed`); process.exit(results.every(Boolean) ? 0 : 1);
