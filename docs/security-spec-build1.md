@@ -15,36 +15,38 @@ Cut and not to be built: SAF-2 to SAF-5 (library advisories, bot-protection sign
 - Existing IDs stay canonical (see crosswalk). The brief's labels (SEC-1, ACC-1 and so on) are document labels only and must not appear in code.
 
 ## Check catalog and crosswalk
-IDs below come from the earlier proposal. Verify each "exists" row against src/tracks/security.json before building. Where a mapping would give one ID two meanings, assign a new ID instead (marked TBD).
+IDs match the checks built on `build1-dev`. SEC-001 to SEC-010 are in src/tracks/security.json, SEC-011 to SEC-014 (the Launch check) in packages/security-exposure, TRUST-001 to TRUST-003 in src/rules/trust.json. Existing IDs are reused unchanged; a different meaning gets a new ID.
 
 | Label | Check | Canonical ID | Status |
 |---|---|---|---|
-| SEC-1 | Secret keys in HTML, scripts, inline JSON, advertised source maps | SEC-011 | extend |
-| SEC-2 | Paid-API credentials and direct provider calls in observed browser requests | SEC-015 | new |
-| SEC-3 | Versioned, tested pattern list | SEC-011 | extend |
+| SEC-1 | Secret keys in HTML, scripts, inline JSON, advertised source maps | SEC-015 | new |
+| SEC-2 | Paid-API credentials and direct provider calls in observed browser requests | SEC-016 | new |
+| SEC-3 | Versioned, tested pattern list (separate from the SEC-011 list) | SEC-015, SEC-016 | new |
 | EXP-1 | /.env, /.git/config fixed paths | SEC-012 | exists, Tier 2 (Build 2) |
-| EXP-2 | Source maps advertised by the page's own scripts | SEC-013 | extend |
-| EXP-3 | Admin or debug routes listed in links, sitemap.xml or robots.txt | SEC-016 | new |
-| EXP-4 | Directory listings and API docs seen in observed traffic | SEC-017 | new |
-| TRN-1 | HTTPS reachable, mixed content | SEC-001, SEC-007 | extend |
-| TRN-1 | HTTP redirect, certificate validity and expiry | SEC-018 | new |
-| TRN-2 | Hardening headers (suggestions, Low at most) | SEC-002 to SEC-006 | extend |
-| TRN-2 | Permissions-Policy | SEC-019 | new |
-| TRN-3 | CORS from observed response headers only | SEC-020 | new |
-| ACC-1 | Auth pages served and posted over HTTPS | TBD | new (do not reuse SEC-010 for two meanings) |
-| ACC-2 to ACC-7 | Password fields, cookies before sign-in (names and flags), tokens in URLs, public user data, sign-in providers, not-checked list | SEC-021 to SEC-026 | new |
-| PAY-1, 2, 4, 5 | Key mode mix, raw card inputs vs provider elements, client price signals, not-checked list | SEC-027 to SEC-030 | new |
-| PAY-3 | Payment pages over HTTPS, scripts on payment pages | TBD | new (do not reuse SEC-007 for two meanings) |
-| PRV-1, 2, 5, 7, 8 | Trackers before consent, cookies before consent, personal data in URLs or text, replay scripts on form pages, consent control detected | SEC-031 to SEC-035 | new |
-| PRV-3 | Form destinations | TBD | new (do not reuse SEC-010 for two meanings) |
+| EXP-2 | Source maps advertised by the page's own scripts | SEC-017 | new |
+| EXP-3 | Admin or debug routes listed in links, sitemap.xml or robots.txt | SEC-018 | new |
+| EXP-4 | Directory listings and API docs seen in observed traffic | SEC-019 | new |
+| TRN-1 | HTTPS reachable, mixed content | SEC-001, SEC-007 | exists, reuse |
+| TRN-1 | HTTP redirect, certificate validity and expiry | SEC-020 | new |
+| TRN-2 | Hardening headers (suggestions, Low at most) | SEC-002 to SEC-006 | exists, reuse |
+| TRN-2 | Permissions-Policy | SEC-021 | new |
+| TRN-3 | CORS from observed response headers only | SEC-022 | new |
+| ACC-1 | Auth pages served and posted over HTTPS | SEC-023 | new |
+| ACC-2 to ACC-7 | Password fields, cookies before sign-in (names and flags), tokens in URLs, public user data, sign-in providers, not-checked list | SEC-024 to SEC-029 | new |
+| PAY-1, 2 | Key mode mix, raw card inputs vs provider elements | SEC-030, SEC-031 | new |
+| PAY-3 | Payment pages over HTTPS, scripts on payment pages | SEC-032 | new |
+| PAY-4, 5 | Client price signals, not-checked list | SEC-033, SEC-034 | new |
+| PRV-1, 2 | Trackers before consent, cookies before consent | SEC-035, SEC-036 | new |
+| PRV-3 | Form destinations | SEC-037 | new |
 | PRV-4 | Privacy policy, terms, contact details | TRUST-001 to TRUST-003 | exists, reuse |
-| PRV-6 | Third-party script and font inventory, integrity present or not | SEC-008 | extend |
-| SAF-1 | Clickjacking exposure on login and payment pages | SEC-005 | extend (confirm) |
-
-Open: the earlier report mentioned IDs up to SEC-042. SEC-040 to SEC-042 are not in this spec and are not approved until explained.
+| PRV-5 | Personal data in URLs or page text | SEC-038 | new |
+| PRV-6 | Third-party script, style and font inventory, integrity present or not | SEC-039 | new |
+| PRV-7 | Replay or analytics scripts on pages with forms or payment fields | SEC-040 | new |
+| PRV-8 | Consent control detected, not judged | SEC-041 | new |
+| SAF-1 | Clickjacking exposure on sign-in and payment pages (the scanned page itself stays SEC-005) | SEC-042 | new |
 
 ## Check rules (summary)
-Secrets (SEC-011, SEC-015)
+Secrets (SEC-015, SEC-016)
 - Flag: Stripe sk_live_ and rk_live_ (sk_test_ and rk_test_ at lower severity), OpenAI sk-, AWS AKIA, GitHub ghp_ and github_pat_, Supabase sb_secret_, any JWT with role claim service_role, private key blocks, database connection strings with passwords.
 - No entropy rule (decided: too many false positives).
 - Never flag the items listed in CLAUDE.md.
