@@ -1,0 +1,70 @@
+// Avara reads other people's pages; it never sends data to them. Every browser Avara drives to look at a public page (the desktop, phone and 320px passes, Lighthouse, and rescan
+// verification) is guarded here: only GET, HEAD and OPTIONS (the browser's own cross-origin preflight) leave the machine. Anything else, including a page's own on-load POSTs and
+// beacons, is aborted, and WebSockets are closed before they reach a server. What was refused is counted (never its address or body), so a report can say the page may be incomplete.
+//   Not covered: saved journeys (they have their own click policy, packages/policy-engine), and requests a browser makes outside any page.
+//   A page that loads its content with POST (GraphQL, tRPC, Supabase RPC, server actions) will look emptier than it is. That is the price of never sending anything.
+import type { BrowserContext } from 'playwright';
+
+export const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+export type NetworkGuard = {
+  requests: number; websockets: number; byMethod: Record<string, number>;
+  /** false only for the before/after measurement: the page loads as it did before the guard, and nothing is blocked until Avara activates something. Never false in a real scan. */
+  guardLoad: boolean;
+};
+export const createGuard = (o: { guardLoad?: boolean } = {}): NetworkGuard => ({ requests: 0, websockets: 0, byMethod: {}, guardLoad: o.guardLoad !== false });
+export const blockedCount = (g: NetworkGuard | null | undefined) => (g ? g.requests + g.websockets : 0);
+
+// Web Workers are outside Playwright's WebSocket routing, and a SharedWorker's requests are outside its request routing altogether (both measured, see test/network-guard.mjs). So:
+// every worker script gets this first, and SharedWorker does not exist while Avara reads a page. The browser does not mark a worker's script request, so the page's Worker constructor is wrapped:
+// a network worker's address is tagged, the guard fetches the ORIGINAL address (the site sees nothing new) and puts the stub in front; blob: and data: workers are started through the stub.
+// A worker cannot start a worker of its own while Avara reads the page.
+const WORKER_TAG = '__avara_worker=1';
+const WORKER_STUB = `;(() => { const Dead = class { constructor() { this.readyState = 3; setTimeout(() => { try { this.onerror && this.onerror(new Event('error')); this.onclose && this.onclose({ code: 1006, wasClean: false }); } catch (e) {} }, 0); } send() {} close() {} addEventListener() {} removeEventListener() {} };
+for (const k of ['WebSocket', 'WebSocketStream', 'WebTransport']) if (k in self) self[k] = Dead; if ('SharedWorker' in self) self.SharedWorker = undefined; if ('Worker' in self) self.Worker = undefined; })();\n`;
+const PAGE_STUB = `(() => { const STUB = ${JSON.stringify(WORKER_STUB)}; const TAG = ${JSON.stringify(WORKER_TAG)};
+  try { Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: false, writable: false }); } catch (e) {}
+  try { if ('WebTransport' in window) window.WebTransport = undefined; } catch (e) {}
+  const W = window.Worker; if (!W) return;
+  window.Worker = new Proxy(W, { construct(Target, args, newTarget) { const url = String(args[0]), opts = args[1];
+    if (!/^(blob|data):/i.test(url)) { let u; try { u = new URL(url, document.baseURI); } catch (e) { return Reflect.construct(Target, args, newTarget); } u.search = u.search ? u.search + '&' + TAG : '?' + TAG; return Reflect.construct(Target, [u.href, opts], newTarget); }
+    const load = opts && opts.type === 'module' ? 'await import(' + JSON.stringify(url) + ');' : 'importScripts(' + JSON.stringify(url) + ');';
+    return Reflect.construct(Target, [URL.createObjectURL(new Blob([STUB + load], { type: 'text/javascript' })), opts], newTarget); } });
+})();`;
+
+const guards = new WeakMap<BrowserContext, NetworkGuard>();
+const activating = new WeakSet<BrowserContext>();
+export const guardOf = (context: BrowserContext) => guards.get(context) ?? null;
+
+/** Applies the guard to every page, popup and frame of a context. Call it before the first page is opened. */
+export async function guardContext(context: BrowserContext, guard: NetworkGuard): Promise<void> {
+  guards.set(context, guard);
+  const enforced = () => guard.guardLoad || activating.has(context);
+  if (guard.guardLoad) await context.addInitScript(PAGE_STUB);
+  await context.route('**/*', async (route) => {
+    const method = route.request().method().toUpperCase();
+    if (READ_METHODS.has(method) || !enforced()) {
+      const url = route.request().url();
+      if (method === 'GET' && enforced() && url.includes(WORKER_TAG)) {   // a worker script, tagged by the page wrapper
+        try { const res = await route.fetch({ url: url.replace(new RegExp(`[?&]${WORKER_TAG}(?=#|$)`), '') }); return void (await route.fulfill({ response: res, body: WORKER_STUB + (await res.text()) })); }
+        catch { return void (await route.abort('blockedbyclient').catch(() => {})); }   // a worker that cannot be made read-only does not run
+      }
+      return void (await route.fallback().catch(() => {}));
+    }
+    guard.requests++; guard.byMethod[method] = (guard.byMethod[method] ?? 0) + 1;
+    await route.abort('blockedbyclient').catch(() => {});
+  });
+  await context.routeWebSocket(/.*/, (socket) => {
+    if (!enforced()) { socket.connectToServer(); return; }
+    guard.websockets++; void socket.close();
+  });
+}
+
+/** Runs one activation (a click): everything is guarded while it runs, whatever the load setting, and the number of refusals it caused is returned. */
+export async function whileActivating<T>(context: BrowserContext, act: () => Promise<T>): Promise<{ value: T; blocked: number }> {
+  const g = guards.get(context); const before = blockedCount(g); activating.add(context);
+  try { const value = await act(); return { value, blocked: blockedCount(g) - before }; }
+  finally { activating.delete(context); }
+}
+
+/** The sentence a report carries when something was refused. */
+export const blockedSentence = (g: NetworkGuard) => `Avara only reads: ${g.requests} request${g.requests === 1 ? '' : 's'} that would send data${g.websockets ? ` and ${g.websockets} live connection${g.websockets === 1 ? '' : 's'}` : ''} were refused, so parts of this page that depend on them may be missing from this report.`;

@@ -2,6 +2,7 @@
 // confirms it (the same rule on the same element now passes, the same action is now usable, the same workflow now completes, a measurement is
 // better by more than its normal variation). An element that cannot be found, a rule that no longer applies, or a result inside the noise is
 // "could not verify", never "fixed".
+import { createGuard, guardContext } from './network-guard.ts';
 import { chromium, type Browser, type Page } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { startEgressProxy } from './egress-proxy.ts';
@@ -21,6 +22,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace
 
 async function openPage(browser: Browser, proxy: string, url: string, size: Size) {
   const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: 1, serviceWorkers: 'block', acceptDownloads: false, proxy: { server: proxy } });
+  await guardContext(ctx, createGuard());
   const page = await ctx.newPage(); page.setDefaultTimeout(20_000);
   await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
   await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});

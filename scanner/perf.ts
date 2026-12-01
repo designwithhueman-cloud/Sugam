@@ -6,6 +6,10 @@
 import net from 'node:net';
 import { chromium } from 'playwright';
 import { startEgressProxy } from './egress-proxy.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createGuard, guardContext, type NetworkGuard } from './network-guard.ts';
 
 export type PerfRun = { lcp: number | null; cls: number | null; tbt: number | null; fcp: number | null; speedIndex: number | null; score: number | null };
 export type PerfDiagnostics = {
@@ -36,16 +40,19 @@ const node = (n: unknown) => { const o = n as { selector?: string; snippet?: str
 // Lighthouse runs one at a time per process: two concurrent runs share global state (performance marks, the trace) and one fails, which used
 // to cost a concurrent scan its Performance score. Later runs wait their turn; a failure never blocks the next one.
 let lighthouseTurn: Promise<unknown> = Promise.resolve();
-export function runLighthouse(url: string, runsWanted = 1): Promise<PerfResult> {
-  const mine = lighthouseTurn.catch(() => {}).then(() => runLighthouseNow(url, runsWanted));
+export function runLighthouse(url: string, runsWanted = 1, guard: NetworkGuard = createGuard()): Promise<PerfResult> {
+  const mine = lighthouseTurn.catch(() => {}).then(() => runLighthouseNow(url, runsWanted, guard));
   lighthouseTurn = mine.catch(() => {});
   return mine;
 }
-async function runLighthouseNow(url: string, runsWanted: number): Promise<PerfResult> {
+async function runLighthouseNow(url: string, runsWanted: number, guard: NetworkGuard): Promise<PerfResult> {
   if (process.env.AVARA_FAIL_ANALYZER === 'perf') throw new Error('Performance check disabled for this test.');
   const proxy = await startEgressProxy(); const port = await freePort();
-  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: [`--remote-debugging-port=${port}`, `--proxy-server=${proxy.url}`, '--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
+  // Lighthouse opens its own page over the debugging port. A persistent context makes that page ours too, so the read-only guard covers it (a plain launch would not).
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'avara-lh-'));
+  const context = await chromium.launchPersistentContext(profile, { channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, serviceWorkers: 'block', acceptDownloads: false, args: [`--remote-debugging-port=${port}`, `--proxy-server=${proxy.url}`, '--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
   try {
+    await guardContext(context, guard);
     const { default: lighthouse } = await import('lighthouse') as unknown as { default: (u: string, f: Record<string, unknown>) => Promise<{ lhr: { audits: Record<string, Audit>; lighthouseVersion: string; configSettings?: { throttling?: { cpuSlowdownMultiplier?: number; rttMs?: number; throughputKbps?: number } } } } | undefined> };
     const runs: PerfRun[] = []; let last: { audits: Record<string, Audit>; lighthouseVersion: string; configSettings?: { throttling?: { cpuSlowdownMultiplier?: number; rttMs?: number; throughputKbps?: number } } } | null = null;
     for (let i = 0; i < runsWanted; i++) {
@@ -81,5 +88,5 @@ async function runLighthouseNow(url: string, runsWanted: number): Promise<PerfRe
       },
       field: { available: false, reason: 'Field metrics need real visitor data (the Chrome User Experience Report). This page has none connected, so INP is not reported.', metrics: ['INP', 'field LCP', 'field CLS'] },
     };
-  } finally { await browser.close().catch(() => {}); await proxy.close(); }
+  } finally { await context.close().catch(() => {}); await proxy.close(); fs.rmSync(profile, { recursive: true, force: true }); }
 }

@@ -16,6 +16,7 @@ import { BOXES, PAGE_METRICS, HEURISTICS, EXTRA, FOCUS_SNAPSHOT, MOTION } from '
 import { STANDARDS, type StandardId } from '../lib/standards.ts';
 import { checkUrl, BlockedUrlError } from '../lib/net/guard.ts';
 import { withMaskedPage, noticeShot } from './mask-screenshot.ts';
+import { createGuard, guardContext, blockedSentence, type NetworkGuard } from './network-guard.ts';
 import { redactDeep, redactScanOutput } from '../lib/security/redact.ts';
 import { probeActions, runWorkflow, type ActionProbe, type Candidate, type Classification, type Measurement } from './avara.ts';
 
@@ -91,6 +92,7 @@ export type ScanOutput = {
   url: string; finalUrl: string; title: string; standard: StandardId;
   engine: { axe: string; browser: string; viewports: string[] };
   viewports: ViewportResult[]; limitations: string[];
+  guard?: { requests: number; websockets: number; byMethod: Record<string, number> };   // what the read-only guard refused (counts only)
   // Avara: lab performance (null if it did not run) and how each analyzer fared, so one failure never costs the rest of the report.
   perf: PerfResult | null; analyzers: Record<string, { status: 'ok' | 'failed' | 'skipped'; message?: string; ms?: number }>;
   goal: string | null;
@@ -158,12 +160,13 @@ async function tablistKeyboard(page: Page, h: Heuristics) {
   }
 }
 
-async function runViewport(browser: Browser, proxyUrl: string, url: string, vp: typeof VIEWPORTS[number], std: StandardId, limitations: string[], goal: string | null, onBlocker?: (b: EarlyBlocker) => void, onStage?: (s: ViewportStage) => void): Promise<{ result: ViewportResult; finalUrl: string; title: string; axeVersion: string }> {
+async function runViewport(guard: NetworkGuard, browser: Browser, proxyUrl: string, url: string, vp: typeof VIEWPORTS[number], std: StandardId, limitations: string[], goal: string | null, onBlocker?: (b: EarlyBlocker) => void, onStage?: (s: ViewportStage) => void): Promise<{ result: ViewportResult; finalUrl: string; title: string; axeVersion: string }> {
   const context = await browser.newContext({
     viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, isMobile: false,
     reducedMotion: 'no-preference', serviceWorkers: 'block', acceptDownloads: false, proxy: { server: proxyUrl },
   });
   try {
+    await guardContext(context, guard);
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
     let res;
@@ -328,10 +331,11 @@ async function runViewport(browser: Browser, proxyUrl: string, url: string, vp: 
 
 /** The focused 320px pass: open the page, measure the main action (covered, clipped, off-screen, too small), and read reflow and sideways
  *  overflow, all in the page's first-load state. No axe run, keyboard trace, workflow or launch checks: those belong to the 390px phone. */
-async function runNarrow(browser: Browser, proxyUrl: string, url: string, goal: string | null, limitations: string[], onBlocker?: (b: EarlyBlocker) => void): Promise<NarrowResult> {
+async function runNarrow(guard: NetworkGuard, browser: Browser, proxyUrl: string, url: string, goal: string | null, limitations: string[], onBlocker?: (b: EarlyBlocker) => void): Promise<NarrowResult> {
   const vp = NARROW;
   const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, isMobile: false, reducedMotion: 'no-preference', serviceWorkers: 'block', acceptDownloads: false, proxy: { server: proxyUrl } });
   try {
+    await guardContext(context, guard);
     const page = await context.newPage(); page.setDefaultTimeout(20_000);
     const res = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
     if (!res || res.status() >= 400) throw new Error(`the page answered ${res ? `HTTP ${res.status()}` : 'nothing'}`);
@@ -357,7 +361,7 @@ async function runNarrow(browser: Browser, proxyUrl: string, url: string, goal: 
   } finally { await context.close().catch(() => {}); }
 }
 
-export async function scanUrl(url: string, standard: StandardId, onProgress?: (step: string, percent: number, stages?: ScanStages) => void, opts: { goal?: string | null; perfRuns?: number; perf?: boolean; onBlocker?: (b: EarlyBlocker) => void } = {}): Promise<ScanOutput> {
+export async function scanUrl(url: string, standard: StandardId, onProgress?: (step: string, percent: number, stages?: ScanStages) => void, opts: { goal?: string | null; perfRuns?: number; perf?: boolean; onBlocker?: (b: EarlyBlocker) => void; guardLoad?: boolean } = {}): Promise<ScanOutput> {
   await checkUrl(url);
   const proxy = await startEgressProxy();
   const browser = await chromium.launch({
@@ -366,6 +370,7 @@ export async function scanUrl(url: string, standard: StandardId, onProgress?: (s
     args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions'],
   });
   const limitations: string[] = [];
+  const guard = createGuard({ guardLoad: opts.guardLoad });   // guardLoad:false is only for the before/after measurement script
   try {
     const out: ViewportResult[] = [];
     let finalUrl = url, title = '', axeVersion = '';
@@ -381,8 +386,8 @@ export async function scanUrl(url: string, standard: StandardId, onProgress?: (s
     onProgress?.('Opening your page on desktop and a phone', 10, stages);
     // The first confirmed blocker wins, whichever phone width finds it first.
     let blockerSent = false; const once = opts.onBlocker ? (b: EarlyBlocker) => { if (blockerSent) return; blockerSent = true; opts.onBlocker!(b); } : undefined;
-    const narrowRun = runNarrow(browser, proxy.url, url, opts.goal ?? null, limitations, once).then((n) => n, (e: Error) => { limitations.push(`The 320px pass did not complete: ${e.message.split('\n')[0]}`); return null; });
-    const settled = await Promise.allSettled(VIEWPORTS.map(async (vp) => { const r = await runViewport(browser, proxy.url, url, vp, standard, limitations, opts.goal ?? null, once, stageOf(vp)); stageOf(vp)('done'); return r; }));
+    const narrowRun = runNarrow(guard, browser, proxy.url, url, opts.goal ?? null, limitations, once).then((n) => n, (e: Error) => { limitations.push(`The 320px pass did not complete: ${e.message.split('\n')[0]}`); return null; });
+    const settled = await Promise.allSettled(VIEWPORTS.map(async (vp) => { const r = await runViewport(guard, browser, proxy.url, url, vp, standard, limitations, opts.goal ?? null, once, stageOf(vp)); stageOf(vp)('done'); return r; }));
     const narrow = await narrowRun;
     onProgress?.('Collecting results', 80, stages);
     settled.forEach((r, i) => {
@@ -404,10 +409,11 @@ export async function scanUrl(url: string, standard: StandardId, onProgress?: (s
     if (opts.perf === false || process.env.AVARA_PERF === 'off') analyzers.performance = { status: 'skipped', message: 'Performance was not requested for this scan.' };
     else {
       onProgress?.('Measuring loading speed on a phone (Lighthouse)', 84, { ...stages, performance: 'running' }); const t0 = Date.now();
-      try { perf = await runLighthouse(finalUrl, opts.perfRuns ?? 1); analyzers.performance = { status: 'ok', ms: Date.now() - t0 }; }
+      try { perf = await runLighthouse(finalUrl, opts.perfRuns ?? 1, guard); analyzers.performance = { status: 'ok', ms: Date.now() - t0 }; }
       catch (e) { analyzers.performance = { status: 'failed', message: `Lighthouse did not complete: ${(e as Error).message.split('\n')[0].slice(0, 160)}` }; limitations.push('The performance check did not complete, so this report has no performance findings.'); }
     }
-    return redactScanOutput({ url, finalUrl, title, standard, engine: { axe: axeVersion, browser: `Chrome ${browser.version()}`, viewports: [...VIEWPORTS.map((v) => `${v.name} ${v.width}x${v.height}`), ...(narrow ? [`narrow ${NARROW.width}x${NARROW.height}`] : [])] }, viewports: out, limitations, perf, analyzers, goal: opts.goal ?? null, narrow  });
+    if (guard.requests || guard.websockets) limitations.push(blockedSentence(guard));
+    return redactScanOutput({ url, finalUrl, title, standard, guard: { requests: guard.requests, websockets: guard.websockets, byMethod: guard.byMethod }, engine: { axe: axeVersion, browser: `Chrome ${browser.version()}`, viewports: [...VIEWPORTS.map((v) => `${v.name} ${v.width}x${v.height}`), ...(narrow ? [`narrow ${NARROW.width}x${NARROW.height}`] : [])] }, viewports: out, limitations, perf, analyzers, goal: opts.goal ?? null, narrow  });
   } finally {
     await browser.close().catch(() => {});
     await proxy.close();

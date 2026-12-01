@@ -18,7 +18,7 @@ const SENSITIVE_FIELD = /(card|cvv|cvc|ssn|social.?security|iban|routing|account
 const SENSITIVE_AUTOCOMPLETE = /(cc-|current-password|new-password|one-time-code)/i;
 
 /** Reads what a visitor would see about the element a step targets, in the page itself. */
-async function inspect(page: Page, selector: string): Promise<Target | null> {
+export async function inspectTarget(page: Page, selector: string): Promise<Target | null> {
   return page.evaluate((sel) => {
     const el = document.querySelector(sel) as HTMLElement | null; if (!el) return null;
     const f = el.closest('form') as HTMLFormElement | null; const i = el as HTMLInputElement;
@@ -53,8 +53,8 @@ export function classifyFill(t: Target, o: PolicyOptions): PolicyDecision {
 export function createPolicy(o: PolicyOptions) {
   return async function decide(step: Step, page: Page): Promise<PolicyDecision> {
     if (step.action === 'goto') return !o.allowCrossOrigin && origin(step.url) !== origin(o.startUrl) ? deny('cross_origin', `${new URL(step.url).host} is a different site from the flow's start page.`) : { allow: true };
-    if (step.action === 'click') { const t = await inspect(page, step.selector); return t ? classifyClick(t, o) : { allow: true }; }   // a missing target fails normally in the runner
-    if (step.action === 'fill') { const t = await inspect(page, step.selector); return t ? classifyFill(t, o) : { allow: true }; }
+    if (step.action === 'click') { const t = await inspectTarget(page, step.selector); return t ? classifyClick(t, o) : { allow: true }; }   // a missing target fails normally in the runner
+    if (step.action === 'fill') { const t = await inspectTarget(page, step.selector); return t ? classifyFill(t, o) : { allow: true }; }
     if (step.action === 'press' && /^(enter|return)$/i.test(step.key) && !o.allowSubmit) {
       const inForm = await page.evaluate(() => !!(document.activeElement as HTMLElement | null)?.closest?.('form')).catch(() => true);   // cannot tell: treat as in a form
       if (inForm) return deny('enter_in_form', 'pressing Enter inside a form can submit it.');

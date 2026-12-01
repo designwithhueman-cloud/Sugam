@@ -5,6 +5,7 @@
 //                          is lab interaction latency on one load. It is not field INP (p75 over real visits) and Total Blocking Time is never used.
 //   journey (UX-014):      after the main action is activated, does the way back work: browser Back returns to the page with the action, a dialog
 //                          that opened closes with Escape or a visible close control.
+import { clickRefusal } from './avara.ts';
 import type { Page } from 'playwright';
 
 export type NavMenu =
@@ -44,6 +45,8 @@ const opened = (s: MenuState, before: MenuState) => s.expanded === 'true' || s.l
 export async function navMenu(page: Page): Promise<NavMenu> {
   const f = (await page.evaluate(`(${MENU_FIND})()`)) as { found: boolean; inlineLinks?: number; selector: string; name: string; expanded: string | null; w: number; h: number; links: number };
   if (!f.found) return { found: false, why: (f.inlineLinks ?? 0) > 0 ? `No collapsed menu button at this width; ${f.inlineLinks} navigation link${f.inlineLinks === 1 ? ' is' : 's are'} shown directly.` : 'No navigation menu or navigation links were found at this width.', inlineLinks: f.inlineLinks ?? 0 };
+  const refusal = await clickRefusal(page, f.selector);
+  if (refusal) return { found: false, why: `Avara did not use the menu button: ${refusal}`, inlineLinks: f.inlineLinks ?? 0 };
   const notes: string[] = [];
   const before = await state(page, f.selector);
   const loc = page.locator(f.selector).first();

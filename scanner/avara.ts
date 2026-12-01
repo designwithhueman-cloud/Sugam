@@ -1,6 +1,8 @@
 // Avara's main-action checks, run on one page at one screen size: find the likely main action, measure whether a visitor can really use
 // it, then (on request) activate it and see what happens, stopping before anything is submitted. Each result is evidence for a finding;
 // nothing here decides what to fix first (that is analysis/avara/).
+import { inspectTarget, classifyClick } from '../packages/policy-engine/index.ts';
+import { whileActivating } from './network-guard.ts';
 import type { Page } from 'playwright';
 import { FIND_ACTIONS, MEASURE_ACTION, FIELDS_SNAPSHOT, REACH_FIELD } from './avara-inpage.ts';
 import { collapsedContainer, collapsedNote } from '../lib/avara/evidence-check.ts';
@@ -45,6 +47,15 @@ const REACH_LIMIT = 'Stopped before submission. Not covered: field validation, t
 async function reach(page: Page, selector: string) { return (await page.evaluate(`(${REACH_FIELD})(${JSON.stringify(selector)})`)) as { found: boolean; shown?: boolean; inView?: boolean; covered?: boolean; cover?: { selector: string; position: string } | null; focused?: boolean; inert?: boolean; size?: { w: number; h: number } }; }
 const reachFailure = (r: Awaited<ReturnType<typeof reach>>) => (!r.found ? 'The field is no longer on the page.' : !r.shown ? 'The field is not visible.' : r.covered && r.cover ? `${r.cover.selector} (${r.cover.position}) covers the field.` : r.inert ? 'The field is inert.' : !r.focused ? 'The field cannot take focus.' : !r.inView ? 'The field is outside the screen.' : '');
 
+/** Why Avara will not click this element, or null. The same list that guards saved journeys: nothing that could buy, send, delete, publish, subscribe or sign out is ever clicked.
+ *  An element that exists but cannot be read is not clicked either. */
+export async function clickRefusal(page: Page, selector: string): Promise<string | null> {
+  const target = await inspectTarget(page, selector);
+  if (!target) return (await page.locator(selector).count().catch(() => 0)) ? 'Avara could not read what this control does.' : null;   // not there at all: the click fails as it always did
+  const verdict = classifyClick(target, { startUrl: page.url(), allowCrossOrigin: true });   // links to other sites are handled before this
+  return verdict.allow ? null : verdict.reason.replace(/^Blocked by policy \([^)]*\): /, '');
+}
+
 // Activate the action and watch what a visitor would see. Never submits a form: a submit button is not clicked, the form's first field is checked instead.
 export async function runWorkflow(page: Page, cand: Candidate, cls: Classification | null): Promise<Workflow> {
   const steps: string[] = [`Found the main action: “${cand.text}” (${cand.how === 'goal' ? 'matches the goal you confirmed' : 'chosen by Avara from the page'}).`];
@@ -63,6 +74,18 @@ export async function runWorkflow(page: Page, cand: Candidate, cls: Classificati
     steps.push(why ? `Tried to reach the first field (${first.name || first.selector}): ${why}` : `The first field (${first.name || first.selector}) is visible, not covered, and takes focus.`);
     return { outcome: why ? 'form_not_reached' : 'form_reached', reason: why || 'The first field is reachable.', steps, coverage: REACH_LIMIT, firstField: first, reach: r };
   }
+  const refusal = await clickRefusal(page, cand.selector);
+  if (refusal) return { outcome: 'not_activated', reason: `Avara did not click it: ${refusal}`, steps: [...steps, `Not clicked: ${refusal}`], coverage: 'Ends before activation: Avara never clicks something that could buy, send, delete or sign out.' };
+  // Everything after the click is watched: if using it tried to send data, which Avara refuses, what the visitor would see next is unknown and nothing is judged.
+  const act = await whileActivating(page.context(), () => activate(page, cand, steps, before));
+  if (act.blocked && ['no_visible_change', 'form_not_reached', 'navigated_no_form', 'could_not_activate'].includes(act.value.outcome)) {
+    const why = 'Using it tried to send data, which Avara never allows, so what happens next was not checked.';
+    return { outcome: 'not_activated', reason: why, steps: [...act.value.steps.slice(0, 2), why], coverage: 'Ends at activation: the next step needs data to be sent.' };
+  }
+  return act.value;
+}
+
+async function activate(page: Page, cand: Candidate, steps: string[], before: { url: string; fields: { selector: string; name: string }[]; dialogs: { label: string }[] }): Promise<Workflow> {
   try {
     const loc = page.locator(cand.selector).first();
     await loc.scrollIntoViewIfNeeded({ timeout: 3000 });
