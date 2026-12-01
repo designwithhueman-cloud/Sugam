@@ -1,7 +1,7 @@
 // The scanner only reads. A real scan (desktop, phone, 320px, Lighthouse) of a page that tries to send data every way must reach the server with GET, HEAD and OPTIONS only, open no
 // WebSocket, never click "Buy now", never judge an action whose request was refused, and still allow a cross-origin read that needs a preflight. A control run with the page-load guard off
 // shows the same fixture does send data otherwise, so the checks are not vacuous. Needs Chrome. Run: node --experimental-strip-types test/network-guard.mjs  (about 3 minutes)
-const SHOP = 4451, OTHER = 4452; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${SHOP},127.0.0.1:${OTHER}`;
+const SHOP = 4451, OTHER = 4452, RTC = 4453, UDP = 4454; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${SHOP},127.0.0.1:${OTHER},127.0.0.1:${RTC}`;
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const { createClickTrap, createOtherOrigin } = await import('../fixture/apps/click-trap.mjs');
@@ -51,6 +51,22 @@ check('a cross-origin read that needs a preflight still works under the guard', 
 reset(); const cand = out.viewports.find((v) => v.name === 'mobile').avara.candidates[0].candidate;
 const v = await verifyProbes(`${URL0}/`, [{ kind: 'workflow', viewport: 'mobile', width: 390, widths: [390], text: cand.text, selector: cand.selector }], { perf: null, pageWidths: {} });
 check('rescan verification sends nothing, never clicks "Buy now", and does not claim it was fixed', writes().length === 0 && !got('/clicked-buy') && v[0].outcome === 'could_not_verify', JSON.stringify(v[0]).slice(0, 220));
+
+// ---- WebRTC goes around the egress proxy: no browser Avara drives may use it, and journey finding only reads too ----
+const dgram = await import('node:dgram'); const http = await import('node:http'); const { runFlow } = await import('../packages/flow-engine/index.ts'); const { discover } = await import('../packages/flow-engine/discover.ts'); const { parseFlow } = await import('../packages/contracts/index.ts');
+let packets = 0; const udp = dgram.createSocket('udp4'); udp.on('message', () => packets++); await new Promise((r) => udp.bind(UDP, '127.0.0.1', r));
+let posts = 0; const rtc = http.createServer((q, res) => { if (!['GET', 'HEAD', 'OPTIONS'].includes(q.method)) posts++; res.writeHead(200, { 'content-type': 'text/html' });
+  res.end(`<!doctype html><html lang="en"><head><title>Chat</title></head><body><main><h1>Chat</h1><a href="/pricing">Pricing</a><p id="has"></p></main><script>
+fetch('/on-load', { method: 'POST', body: 'a' }).catch(() => {}); document.getElementById('has').textContent = 'rtc:' + typeof window.RTCPeerConnection;
+try { const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${UDP}' }] }); p.createDataChannel('x'); p.createOffer().then((o) => p.setLocalDescription(o)); } catch (e) {}</script></body></html>`); });
+await new Promise((r) => rtc.listen(RTC, '127.0.0.1', r)); const CHAT = `http://127.0.0.1:${RTC}/`;
+const { chromium: bare } = await import('playwright'); { const b = await bare.launch({ channel: 'chrome' }); const pg = await b.newPage(); await pg.goto(CHAT); await pg.waitForTimeout(2000); await b.close(); }
+check('control: an unguarded browser does send WebRTC packets and a POST from this page', packets > 0 && posts > 0, `udp ${packets}, posts ${posts}`);
+const tryIt = async (name, run) => { packets = 0; posts = 0; await run(); await new Promise((r) => setTimeout(r, 800)); check(`${name}: no WebRTC packet and no write leaves the browser`, packets === 0 && posts === 0, `udp ${packets}, posts ${posts}`); };
+await tryIt('a scan, Lighthouse included', () => scanUrl(CHAT, 'wcag22aa', undefined, { perf: true }));
+await tryIt('a saved journey replay', () => runFlow(parseFlow({ id: 'rtc', name: 'rtc', startUrl: CHAT, steps: [{ id: 'w', action: 'wait_for', selector: '#has' }] }).flow, { assertWaitMs: 1500 }));
+await tryIt('finding journeys', () => discover(CHAT));
+rtc.close(); udp.close();
 
 shop.close(); other.close();
 console.log(`${results.filter(Boolean).length} passed, ${results.filter((x) => !x).length} failed`); process.exit(results.every(Boolean) ? 0 : 1);

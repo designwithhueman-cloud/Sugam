@@ -9,7 +9,7 @@ import { startEgressProxy } from './egress-proxy.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createGuard, guardContext, type NetworkGuard } from './network-guard.ts';
+import { BROWSER_ARGS, createGuard, guardContext, type NetworkGuard } from './network-guard.ts';
 
 export type PerfRun = { lcp: number | null; cls: number | null; tbt: number | null; fcp: number | null; speedIndex: number | null; score: number | null };
 export type PerfDiagnostics = {
@@ -50,7 +50,7 @@ async function runLighthouseNow(url: string, runsWanted: number, guard: NetworkG
   const proxy = await startEgressProxy(); const port = await freePort();
   // Lighthouse opens its own page over the debugging port. A persistent context makes that page ours too, so the read-only guard covers it (a plain launch would not).
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'avara-lh-'));
-  const context = await chromium.launchPersistentContext(profile, { channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, serviceWorkers: 'block', acceptDownloads: false, args: [`--remote-debugging-port=${port}`, `--proxy-server=${proxy.url}`, '--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
+  const context = await chromium.launchPersistentContext(profile, { channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, serviceWorkers: 'block', acceptDownloads: false, args: [...BROWSER_ARGS, `--remote-debugging-port=${port}`, `--proxy-server=${proxy.url}`, '--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
   try {
     await guardContext(context, guard);
     const { default: lighthouse } = await import('lighthouse') as unknown as { default: (u: string, f: Record<string, unknown>) => Promise<{ lhr: { audits: Record<string, Audit>; lighthouseVersion: string; configSettings?: { throttling?: { cpuSlowdownMultiplier?: number; rttMs?: number; throughputKbps?: number } } } } | undefined> };

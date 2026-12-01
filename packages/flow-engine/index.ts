@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkUrl } from '../../lib/net/guard.ts';
 import { startEgressProxy } from '../../scanner/egress-proxy.ts';
-import { createGuard, guardContext } from '../../scanner/network-guard.ts';
+import { BROWSER_ARGS, createGuard, guardContext } from '../../scanner/network-guard.ts';
 import { mayMatter } from './ignored-senders.ts';
 import { REFUSED } from './insights.ts';
 import { createPolicy, type PolicyOptions } from '../policy-engine/index.ts';
@@ -71,7 +71,7 @@ export async function runFlow(flow: Flow, opts: RunOptions = {}): Promise<FlowRu
   if (opts.screenshotDir) fs.mkdirSync(opts.screenshotDir, { recursive: true });
   await checkUrl(flow.startUrl);   // refuse a private start address before a browser exists
   const proxy = await startEgressProxy();
-  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
+  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions', ...BROWSER_ARGS] });
   try {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, proxy: { server: proxy.url } });
     // testLogin (fixture apps on this computer only, refused above otherwise) may write to the start page's own origin and nowhere else.

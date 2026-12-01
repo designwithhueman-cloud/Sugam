@@ -2,6 +2,7 @@
 // buttons, no sign-in), the same safety rules as a saved flow, the same URL guard and egress proxy as the scanner. The rules live in ./journeys.ts.
 import { chromium, type Page } from 'playwright';
 import { checkUrl } from '../../lib/net/guard.ts';
+import { BROWSER_ARGS, createGuard, guardContext } from '../../scanner/network-guard.ts';
 import { startEgressProxy } from '../../scanner/egress-proxy.ts';
 import { DiscoveryResult, type Step } from '../contracts/index.ts';
 import { LIMITS, buildJourneys, normKey, selectorFor, skipReason, type FoundPage, type PageSnapshot, type RawLink, type SourcePage, externalJourneys } from './journeys.ts';
@@ -37,10 +38,12 @@ export async function discover(startUrl: string, o: { maxMs?: number } = {}): Pr
   const skip = (r: string) => skipped.set(r, (skipped.get(r) ?? 0) + 1);
   await checkUrl(startUrl);
   const proxy = await startEgressProxy();
-  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
+  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions', ...BROWSER_ARGS] });
   const timeUp = () => Date.now() - t0 > maxMs;
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, proxy: { server: proxy.url } }); const page = await ctx.newPage(); page.setDefaultTimeout(LIMITS.navMs);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, proxy: { server: proxy.url } });
+    await guardContext(ctx, createGuard());   // finding journeys reads, like every other pass
+    const page = await ctx.newPage(); page.setDefaultTimeout(LIMITS.navMs);
     let mainStatus = 200; page.on('response', (r) => { if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) mainStatus = r.status(); });
     const open = async (url: string) => { await checkUrl(url); const r = await page.goto(url, { timeout: LIMITS.navMs, waitUntil: 'load' }); mainStatus = r?.status() ?? 200; };
     /** Replays a path from the start page, by clicking, so a journey is one the saved flow can repeat. */

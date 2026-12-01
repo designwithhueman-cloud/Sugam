@@ -16,7 +16,7 @@ import { BOXES, PAGE_METRICS, HEURISTICS, EXTRA, FOCUS_SNAPSHOT, MOTION } from '
 import { STANDARDS, type StandardId } from '../lib/standards.ts';
 import { checkUrl, BlockedUrlError } from '../lib/net/guard.ts';
 import { withMaskedPage, noticeShot } from './mask-screenshot.ts';
-import { createGuard, guardContext, blockedSentence, type NetworkGuard } from './network-guard.ts';
+import { BROWSER_ARGS, createGuard, guardContext, blockedSentence, type NetworkGuard } from './network-guard.ts';
 import { redactDeep, redactScanOutput } from '../lib/security/redact.ts';
 import { probeActions, runWorkflow, type ActionProbe, type Candidate, type Classification, type Measurement } from './avara.ts';
 
@@ -367,7 +367,7 @@ export async function scanUrl(url: string, standard: StandardId, onProgress?: (s
   const browser = await chromium.launch({
     channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true,
     // Send loopback traffic through the proxy too, so it is checked like everything else.
-    args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions'],
+    args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions', ...BROWSER_ARGS],
   });
   const limitations: string[] = [];
   const guard = createGuard({ guardLoad: opts.guardLoad });   // guardLoad:false is only for the before/after measurement script

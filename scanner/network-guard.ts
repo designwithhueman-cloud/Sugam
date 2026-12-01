@@ -2,9 +2,13 @@
 // verification) is guarded here: only GET, HEAD and OPTIONS (the browser's own cross-origin preflight) leave the machine. Anything else, including a page's own on-load POSTs and
 // beacons, is aborted, and WebSockets are closed before they reach a server. What was refused is counted (never its address or body), so a report can say the page may be incomplete.
 //   Saved journeys are replayed under the same guard (packages/flow-engine), on top of their click policy (packages/policy-engine).
-//   Not covered: journey discovery, WebRTC, and requests a browser makes outside any page.
+//   Journey discovery runs under it too, and WebRTC is switched off (BROWSER_ARGS and the page stub). Not covered: requests a browser makes outside any page.
 //   A page that loads its content with POST (GraphQL, tRPC, Supabase RPC, server actions) will look emptier than it is. That is the price of never sending anything.
 import type { BrowserContext, Request } from 'playwright';
+
+// WebRTC sends UDP around the egress proxy and around every request rule (measured in test/network-guard.mjs: it reached an address on this machine). Every browser Avara drives is started
+// with these, and the page-level API is removed as well.
+export const BROWSER_ARGS: readonly string[] = ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp'];
 
 export const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 export type NetworkGuard = {
@@ -29,6 +33,7 @@ for (const k of ['WebSocket', 'WebSocketStream', 'WebTransport']) if (k in self)
 const PAGE_STUB = `(() => { const STUB = ${JSON.stringify(WORKER_STUB)}; const TAG = ${JSON.stringify(WORKER_TAG)};
   try { Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: false, writable: false }); } catch (e) {}
   try { if ('WebTransport' in window) window.WebTransport = undefined; } catch (e) {}
+  for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) { try { Object.defineProperty(window, k, { value: undefined, configurable: false, writable: false }); } catch (e) {} }
   const W = window.Worker; if (!W) return;
   window.Worker = new Proxy(W, { construct(Target, args, newTarget) { const url = String(args[0]), opts = args[1];
     if (!/^(blob|data):/i.test(url)) { let u; try { u = new URL(url, document.baseURI); } catch (e) { return Reflect.construct(Target, args, newTarget); } u.search = u.search ? u.search + '&' + TAG : '?' + TAG; return Reflect.construct(Target, [u.href, opts], newTarget); }
