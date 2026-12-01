@@ -2,7 +2,7 @@
 // confirms it (the same rule on the same element now passes, the same action is now usable, the same workflow now completes, a measurement is
 // better by more than its normal variation). An element that cannot be found, a rule that no longer applies, or a result inside the noise is
 // "could not verify", never "fixed".
-import { createGuard, guardContext } from './network-guard.ts';
+import { BROWSER_ARGS, createGuard, guardContext } from './network-guard.ts';
 import { chromium, type Browser, type Page } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { startEgressProxy } from './egress-proxy.ts';
@@ -78,7 +78,7 @@ function combine(parts: VerifyResult[]): VerifyResult {
 /** Applies a CSS patch to a fresh copy of the page at each width and remeasures the main action there. Nothing is written to the site. */
 export async function remeasureWithCss(url: string, css: string, text: string, goal: string | null, widths: number[]): Promise<{ width: number; ok: boolean; detail: string }[]> {
   const proxy = await startEgressProxy();
-  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
+  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions', ...BROWSER_ARGS] });
   try {
     const out: { width: number; ok: boolean; detail: string }[] = [];
     for (const w of widths) {
@@ -96,7 +96,7 @@ export async function remeasureWithCss(url: string, css: string, text: string, g
 
 export async function verifyProbes(url: string, probes: (Probe | null)[], now: { perf: PerfResult | null; pageWidths: Record<number, number> }): Promise<VerifyResult[]> {
   const proxy = await startEgressProxy();
-  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
+  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions', ...BROWSER_ARGS] });
   try {
     const out: VerifyResult[] = [];
     for (const p of probes) {

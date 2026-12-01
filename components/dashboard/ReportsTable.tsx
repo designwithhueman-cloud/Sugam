@@ -58,7 +58,8 @@ export function ReportsTable({ data, projectBase, projectId, decisions, locked =
   const resolvedCount = prev ? [...prev].filter((k) => !all.some((i) => i.componentKey === k)).length : null;
 
   const share = async (withFilters: boolean) => {
-    const res = await fetch(`/api/scans/${r.id}/share`, { method: 'POST' });
+    const res = await fetch(`/api/scans/${r.id}/share`, { method: 'POST' }).catch(() => null);
+    if (!res) { setMsg('Could not create a link. Check your connection and try again.'); return; }
     const j = await res.json().catch(() => ({}));
     if (!res.ok) { setMsg(j.message || 'Could not create a link.'); return; }
     const q = new URLSearchParams(); if (withFilters) for (const [k, v] of Object.entries(f)) if (v) q.set(k, v);

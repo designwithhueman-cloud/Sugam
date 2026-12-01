@@ -1,17 +1,26 @@
 // Avara reads other people's pages; it never sends data to them. Every browser Avara drives to look at a public page (the desktop, phone and 320px passes, Lighthouse, and rescan
 // verification) is guarded here: only GET, HEAD and OPTIONS (the browser's own cross-origin preflight) leave the machine. Anything else, including a page's own on-load POSTs and
 // beacons, is aborted, and WebSockets are closed before they reach a server. What was refused is counted (never its address or body), so a report can say the page may be incomplete.
-//   Not covered: saved journeys (they have their own click policy, packages/policy-engine), and requests a browser makes outside any page.
+//   Saved journeys are replayed under the same guard (packages/flow-engine), on top of their click policy (packages/policy-engine).
+//   Journey discovery runs under it too, and WebRTC is switched off (BROWSER_ARGS and the page stub). Not covered: requests a browser makes outside any page.
 //   A page that loads its content with POST (GraphQL, tRPC, Supabase RPC, server actions) will look emptier than it is. That is the price of never sending anything.
-import type { BrowserContext } from 'playwright';
+import type { BrowserContext, Request } from 'playwright';
+
+// WebRTC sends UDP around the egress proxy and around every request rule (measured in test/network-guard.mjs: it reached an address on this machine). Every browser Avara drives is started
+// with these, and the page-level API is removed as well.
+export const BROWSER_ARGS: readonly string[] = ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp'];
 
 export const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 export type NetworkGuard = {
   requests: number; websockets: number; byMethod: Record<string, number>;
   /** false only for the before/after measurement: the page loads as it did before the guard, and nothing is blocked until Avara activates something. Never false in a real scan. */
   guardLoad: boolean;
+  /** Addresses allowed to receive a write. Only saved journeys run against a fixture app on this computer set it (testLogin); a real run never does. */
+  allowWrite?: (url: string) => boolean;
+  /** Told about each refused request, so a caller can tell whether a failure may be its own doing. */
+  onBlock?: (request: Request) => void;
 };
-export const createGuard = (o: { guardLoad?: boolean } = {}): NetworkGuard => ({ requests: 0, websockets: 0, byMethod: {}, guardLoad: o.guardLoad !== false });
+export const createGuard = (o: { guardLoad?: boolean; allowWrite?: NetworkGuard['allowWrite']; onBlock?: NetworkGuard['onBlock'] } = {}): NetworkGuard => ({ requests: 0, websockets: 0, byMethod: {}, guardLoad: o.guardLoad !== false, allowWrite: o.allowWrite, onBlock: o.onBlock });
 export const blockedCount = (g: NetworkGuard | null | undefined) => (g ? g.requests + g.websockets : 0);
 
 // Web Workers are outside Playwright's WebSocket routing, and a SharedWorker's requests are outside its request routing altogether (both measured, see test/network-guard.mjs). So:
@@ -24,6 +33,7 @@ for (const k of ['WebSocket', 'WebSocketStream', 'WebTransport']) if (k in self)
 const PAGE_STUB = `(() => { const STUB = ${JSON.stringify(WORKER_STUB)}; const TAG = ${JSON.stringify(WORKER_TAG)};
   try { Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: false, writable: false }); } catch (e) {}
   try { if ('WebTransport' in window) window.WebTransport = undefined; } catch (e) {}
+  for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) { try { Object.defineProperty(window, k, { value: undefined, configurable: false, writable: false }); } catch (e) {} }
   const W = window.Worker; if (!W) return;
   window.Worker = new Proxy(W, { construct(Target, args, newTarget) { const url = String(args[0]), opts = args[1];
     if (!/^(blob|data):/i.test(url)) { let u; try { u = new URL(url, document.baseURI); } catch (e) { return Reflect.construct(Target, args, newTarget); } u.search = u.search ? u.search + '&' + TAG : '?' + TAG; return Reflect.construct(Target, [u.href, opts], newTarget); }
@@ -42,7 +52,7 @@ export async function guardContext(context: BrowserContext, guard: NetworkGuard)
   if (guard.guardLoad) await context.addInitScript(PAGE_STUB);
   await context.route('**/*', async (route) => {
     const method = route.request().method().toUpperCase();
-    if (READ_METHODS.has(method) || !enforced()) {
+    if (READ_METHODS.has(method) || !enforced() || guard.allowWrite?.(route.request().url())) {
       const url = route.request().url();
       if (method === 'GET' && enforced() && url.includes(WORKER_TAG)) {   // a worker script, tagged by the page wrapper
         try { const res = await route.fetch({ url: url.replace(new RegExp(`[?&]${WORKER_TAG}(?=#|$)`), '') }); return void (await route.fulfill({ response: res, body: WORKER_STUB + (await res.text()) })); }
@@ -50,7 +60,7 @@ export async function guardContext(context: BrowserContext, guard: NetworkGuard)
       }
       return void (await route.fallback().catch(() => {}));
     }
-    guard.requests++; guard.byMethod[method] = (guard.byMethod[method] ?? 0) + 1;
+    guard.requests++; guard.byMethod[method] = (guard.byMethod[method] ?? 0) + 1; guard.onBlock?.(route.request());
     await route.abort('blockedbyclient').catch(() => {});
   });
   await context.routeWebSocket(/.*/, (socket) => {

@@ -4,40 +4,24 @@
 // instance stepping and "Show on screenshot"), what to change, the evidence, and the fix in three formats. The row header is a
 // real button with aria-expanded; only one row is open at a time (the parent decides).
 import * as React from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Crosshair, ExternalLink, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Crosshair, ExternalLink, Sparkles } from 'lucide-react';
 import type { ReportIssue } from '@/lib/report-types.ts';
 import { Button } from '@/components/ui/button.tsx';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
 import { cn } from '@/lib/utils.ts';
 import { SEV_COLOR } from './PinViewer.tsx';
-
 import { impactLabels, IMPACT_NOTE } from '@/lib/impact.ts';
-import { nonEmpty } from '@/lib/bullets.ts';
-import { splitFix, promptOnly } from '@/lib/fix-text.ts';
 import { FixPanel } from './FixPanel.tsx';
 import { fixesFromSet } from '@/lib/fix-tools.ts';
 const ROLE: Record<string, string> = { design: 'Design fix', no_code: 'No-code fix', dev: 'Code fix' };
-const BUILDERS = [['lovable', 'Lovable'], ['bolt', 'Bolt.new'], ['v0', 'v0'], ['cursor', 'Cursor']] as const;
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = React.useState(false);
-  return (
-    <Button size="sm" variant="outline" className="rounded-lg" onClick={async () => { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1800); }} aria-label={`Copy ${label}`}>
-      {done ? <Check aria-hidden /> : <Copy aria-hidden />}{done ? 'Copied' : 'Copy'}<span className="sr-only" role="status">{done ? `${label} copied` : ''}</span>
-    </Button>
-  );
-}
 const Code = ({ children, label }: { children: string; label: string }) => (
   <pre tabIndex={0} aria-label={label} className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#1e1e1e] p-3 font-mono text-xs leading-relaxed text-neutral-100">{children}</pre>
 );
 const Label = ({ children }: { children: React.ReactNode }) => <h4 className="text-xs font-semibold uppercase tracking-[0.08em] text-pine-600">{children}</h4>;
-const segList = 'grid w-full grid-cols-3 gap-1 rounded-xl bg-stone p-1';
-const segTrigger = 'min-h-10 flex-1 justify-center whitespace-nowrap rounded-lg px-2 text-[13px] font-semibold text-pine-700 hover:text-ink data-[state=active]:bg-white data-[state=active]:text-ink data-[state=active]:shadow-sm';
 
 type Props = { issue: ReportIssue; selected: boolean; instanceIndex: number; hasPin: boolean; readOnly?: boolean; onToggle?: () => void; onLocate: (idx: number) => void };
 export const IssueCard = React.forwardRef<HTMLElement, Props>(function IssueCard({ issue, selected, instanceIndex, hasPin, onToggle, onLocate }, ref) {
-  const [builder, setBuilder] = React.useState<(typeof BUILDERS)[number][0]>('lovable');
   const inst = issue.instances[instanceIndex] ?? issue.instances[0];
   const f = issue.fixes;
   const isPass = issue.bucket === 'verified_pass';

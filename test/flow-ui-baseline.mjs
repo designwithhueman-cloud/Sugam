@@ -6,10 +6,11 @@ import { spawn } from 'node:child_process'; import http from 'node:http'; import
 import { chromium } from 'playwright'; import { openDetails } from './support/open-details.mjs';
 const results = []; const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const SITE = 4210, WORKER = 18096, APP = 3392, TOKEN = 'flow-ui-token-' + Math.random().toString(36).slice(2, 12);
-let broken = false, blockedAct = false, executed = 0;
-const pages = { '/': () => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Acme</title></head><body><main><h1>Acme</h1><a id="go" href="${broken ? '/missing' : '/signup'}">Get started</a></main></body></html>`,
-  '/signup': () => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign up</title></head><body><main><h1 id="signup-title">Create your account</h1><button id="act" type="button" onclick="document.getElementById('msg').textContent='Thanks';fetch('/executed',{method:'POST'})">${blockedAct ? 'Buy now' : 'Learn more'}</button><p id="msg"></p></main></body></html>` };
-const hits404 = []; const site = http.createServer((req, res) => { if (req.method === 'POST' && new URL(req.url, 'http://x').pathname === '/executed') { executed++; res.writeHead(204); res.end(); return; } const f = pages[new URL(req.url, 'http://x').pathname]; if (!f) { hits404.push(new URL(req.url, 'http://x').pathname); res.writeHead(404, { 'content-type': 'text/html' }); res.end('<h1>Not found</h1>'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end(f()); });
+let broken = false, blockedAct = false, executed = 0, posted = 0;
+const pages = { '/save': () => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>List</title></head><body><main><h1>Your list</h1><button id="add" type="button" onclick="document.getElementById('msg').textContent='Added';fetch('/save',{method:'POST'})">Add to list</button><p id="msg"></p></main></body></html>`,
+  '/': () => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Acme</title></head><body><main><h1>Acme</h1><a id="go" href="${broken ? '/missing' : '/signup'}">Get started</a></main></body></html>`,
+  '/signup': () => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign up</title></head><body><main><h1 id="signup-title">Create your account</h1><button id="act" type="button" onclick="document.getElementById('msg').textContent='Thanks';fetch('/executed')">${blockedAct ? 'Buy now' : 'Learn more'}</button><p id="msg"></p></main></body></html>` };
+const hits404 = []; const site = http.createServer((req, res) => { if (req.method === 'POST' && req.url === '/save') { posted++; res.writeHead(204); res.end(); return; } if (new URL(req.url, 'http://x').pathname === '/executed') { executed++; res.writeHead(204); res.end(); return; } const f = pages[new URL(req.url, 'http://x').pathname]; if (!f) { hits404.push(new URL(req.url, 'http://x').pathname); res.writeHead(404, { 'content-type': 'text/html' }); res.end('<h1>Not found</h1>'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end(f()); });
 await new Promise((r) => site.listen(SITE, '127.0.0.1', r));
 const procs = []; const stopAll = () => { for (const p of procs) try { p.kill(); } catch { /* gone */ } site.close(); };
 process.on('exit', stopAll);
@@ -68,6 +69,11 @@ await saveFlow(flowC); const rowC = p.locator('[data-testid=flow-row]', { hasTex
 check('a first-ever run that is blocked at its first step: “Could not verify”, nothing verified, and the action was never executed', /could not verify/i.test(c1.badge) && c1.unverified?.includes('Nothing was verified') && c1.unverified?.includes('‘Buy now’') && executed === before, c1.unverified);
 check('…there is no earlier run, so no comparison is shown, and the step is “Skipped for safety”', c1.compare === null && /press-it \(click\) Skipped for safety/.test(c1.text));
 blockedAct = false;
+// ---- a click that sends data: replays only read, so the page may look fine and the run must still not say Passed ----
+const flowD = { name: 'Visitor adds to a list', startUrl: `http://127.0.0.1:${SITE}/save`, steps: [{ id: 'add-it', action: 'click', selector: '#add', expect: [{ type: 'text_contains', text: 'Added' }] }] };
+await saveFlow(flowD); const rowD = p.locator('[data-testid=flow-row]', { hasText: flowD.name }); const d1 = await runRow(rowD); console.log('  D run 1 →', d1.text.slice(0, 220), '|', d1.unverified);
+check('a click whose request was refused shows “Could not verify”, never “Passed”, and the site received nothing', /could not verify/i.test(d1.badge) && posted === 0, `${d1.badge} posted=${posted}`);
+check('…the box says the page tried to send data, and the step reads “Request refused”, not “Skipped for safety”', /tried to send data/.test(d1.unverified ?? '') && /add-it \(click\) Request refused/.test(d1.text) && !/Skipped for safety/.test(d1.text), d1.unverified);
 await p.screenshot({ path: path.join(dir, 'flows-final.png') }); console.log('  screenshot:', path.join(dir, 'flows-final.png'));
 await browser.close();
 const failed = results.filter((x) => !x).length; console.log(`\n${results.length - failed} passed, ${failed} failed`); stopAll(); process.exit(failed ? 1 : 0);

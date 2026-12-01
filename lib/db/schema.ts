@@ -174,7 +174,7 @@ export const issueInstances = pgTable('issue_instances', {
   html: text('html').notNull(),
   detail: text('detail'),
   viewports: text('viewports').array().notNull(),
-}, (t) => [index('issue_instances_issue_idx').on(t.issueId)]);
+}, (t) => [index('issue_instances_issue_idx').on(t.issueId), index('issue_instances_scan_idx').on(t.scanId)]);
 
 // Element position in the full-page screenshot of a viewport (document coordinates, CSS px).
 export const boundingBoxes = pgTable('bounding_boxes', {
@@ -283,7 +283,7 @@ export const findingEvidence = pgTable('finding_evidence', {
   viewport: text('viewport'),
   data: jsonb('data').$type<Record<string, unknown>>().notNull(),
   createdAt: ts('created_at').notNull().defaultNow(),
-}, (t) => [index('finding_evidence_finding_idx').on(t.findingId)]);
+}, (t) => [index('finding_evidence_finding_idx').on(t.findingId), index('finding_evidence_scan_idx').on(t.scanId)]);
 
 // An action to take: one or more findings that one change fixes, ranked within the scan.
 export const recommendations = pgTable('recommendations', {
@@ -366,7 +366,7 @@ export const ruleEvidence = pgTable('rule_evidence', {
   scanId: uuid('scan_id').notNull().references(() => scans.id, { onDelete: 'cascade' }),
   position: integer('position').notNull(),
   text: text('text').notNull(),
-}, (t) => [index('rule_evidence_finding_idx').on(t.ruleFindingId)]);
+}, (t) => [index('rule_evidence_finding_idx').on(t.ruleFindingId), index('rule_evidence_scan_idx').on(t.scanId)]);
 
 export const categoryScores = pgTable('category_scores', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -431,7 +431,7 @@ export const knowledge = pgTable('knowledge', {
   productId: uuid('product_id'),
   scanId: uuid('scan_id').references(() => scans.id, { onDelete: 'cascade' }),
   createdAt: ts('created_at').notNull().defaultNow(),
-}, (t) => [index('knowledge_kind_idx').on(t.kind, t.key)]);
+}, (t) => [index('knowledge_kind_idx').on(t.kind, t.key), index('knowledge_scan_idx').on(t.scanId)]);
 
 export const patterns = pgTable('patterns', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -658,12 +658,12 @@ export const alertDeliveries = pgTable('alert_deliveries', {
 // A project's owner proves control of its live address once per origin. Only then do the extra read-only requests (files, source maps, tables) run.
 export const siteVerifications = pgTable('site_verifications', {
   id: uuid('id').primaryKey().defaultRandom(),
-  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),   // ownership belongs to a workspace and an exact origin
   origin: text('origin').notNull(),
-  method: text('method').notNull(),                       // meta | file
+  method: text('method').notNull(),                       // meta | file | dns
   verifiedBy: uuid('verified_by').references(() => users.id, { onDelete: 'set null' }),
   verifiedAt: ts('verified_at').notNull().defaultNow(),
-}, (t) => [uniqueIndex('site_verifications_project_origin').on(t.projectId, t.origin)]);
+}, (t) => [uniqueIndex('site_verifications_org_origin').on(t.organizationId, t.origin)]);
 
 export const exposureRuns = pgTable('exposure_runs', {
   id: uuid('id').primaryKey().defaultRandom(),

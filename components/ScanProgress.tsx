@@ -2,7 +2,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { CopyButton } from '@/components/CopyButton.tsx';
-import { splitFix, promptOnly } from '@/lib/fix-text.ts';
+import { promptOnly } from '@/lib/fix-text.ts';
 
 type Early = { title: string; summary: string; evidence: string[]; plainChange: string; prompts: Record<string, string>; shotUrl: string | null; viewport: { width: number } };
 const BUILDERS: [string, string][] = [['lovable', 'Lovable'], ['bolt', 'Bolt'], ['v0', 'v0'], ['cursor', 'Cursor']];

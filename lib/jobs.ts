@@ -21,7 +21,7 @@ import { recordKnowledge } from '../src/context/knowledge/index.ts';
 import { detectPatterns } from '../src/context/knowledge/patterns.ts';
 import { ruleLoader } from '../src/engines/rule-engine/RuleLoader.ts';
 import { createLlmClient } from '../src/engines/rule-engine/llm/index.ts';
-import { hasFeature, scanScope, OUTSIDE_PLAN_REASON } from './plans.ts';
+import { scanScope, OUTSIDE_PLAN_REASON } from './plans.ts';
 import { CATEGORIES, CATALOG } from './avara/catalog.ts';
 import { logError, redactError } from './security/redact.ts';
 import { planForScan } from './entitlements.ts';

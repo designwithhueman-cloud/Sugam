@@ -19,7 +19,7 @@ function Copy({ text, label }: { text: string; label: string }) {
   return <Button type="button" variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* clipboard blocked */ } }}>{done ? 'Copied' : label}</Button>;
 }
 
-export function LaunchCheckPanel({ projectId, liveUrl, verified: v0, tag, canVerify, initial }: { projectId: string; liveUrl: string | null; verified: boolean; tag: string | null; canVerify: boolean; initial: Latest | null }) {
+export function LaunchCheckPanel({ projectId, liveUrl, verified: v0, tag, token, origin, canVerify, initial }: { projectId: string; liveUrl: string | null; verified: boolean; tag: string | null; token: string | null; origin: string | null; canVerify: boolean; initial: Latest | null }) {
   const [verified, setVerified] = React.useState(v0); const [latest, setLatest] = React.useState<Latest | null>(initial); const [changes, setChanges] = React.useState<Change[]>([]);
   const [busy, setBusy] = React.useState<'run' | 'verify' | null>(null); const [note, setNote] = React.useState<string | null>(null);
   const base = `/api/projects/${projectId}/launch-check`;
@@ -55,6 +55,11 @@ export function LaunchCheckPanel({ projectId, liveUrl, verified: v0, tag, canVer
           <p className="mt-1 text-sm text-slate-600">Paste this message into your AI builder, publish, then press Confirm. It adds one invisible line so we know the site is yours.</p>
           <pre className="mt-3 max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-sm" data-testid="own-message">{`Add this exact line inside the <head> of my site's home page, and do not change anything else:\n${tag}`}</pre>
           <div className="mt-3 flex flex-wrap gap-3"><Copy label="Copy message" text={`Add this exact line inside the <head> of my site's home page, and do not change anything else:\n${tag}`} /><Button type="button" onClick={verify} disabled={busy !== null}>{busy === 'verify' ? 'Looking…' : 'Confirm'}</Button></div>
+          {token && origin && <details className="mt-3 text-sm text-slate-700" data-testid="own-other"><summary className="cursor-pointer font-semibold text-ink">Other ways to confirm</summary>
+            <p className="mt-2">A file at <code className="break-all">{origin}/.well-known/avara-verification.txt</code> containing only <code className="break-all">{token}</code>.</p>
+            {origin.startsWith('https://') && !new URL(origin).port && <p className="mt-2">Or a DNS TXT record on <code>{new URL(origin).hostname}</code> with the value <code className="break-all">avara-site-verification={token}</code>. Then press Confirm.</p>}
+            <p className="mt-2">The tag counts only on your home page itself. If that page redirects somewhere else, use the file or the DNS record.</p>
+          </details>}
         </section>
       )}
       {!verified && tag && !canVerify && <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">An owner or admin of this workspace needs to confirm site ownership to run the extra checks.</p>}

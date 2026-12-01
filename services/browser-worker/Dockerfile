@@ -2,7 +2,7 @@
 # The Playwright base image version must match services/browser-worker/package.json (1.65.1).
 FROM mcr.microsoft.com/playwright:v1.65.1-noble
 WORKDIR /app
-ENV NODE_ENV=production SUGAM_CHROME_CHANNEL=chromium
+ENV NODE_ENV=production SUGAM_CHROME_CHANNEL=chromium WORKER_HOST=0.0.0.0
 COPY services/browser-worker/package.json services/browser-worker/package-lock.json ./
 RUN npm ci --omit=dev
 # Only what the worker imports: the flow packages, the URL guard, the egress proxy and the server.
@@ -10,6 +10,7 @@ COPY packages ./packages
 COPY lib/net ./lib/net
 COPY lib/security/redact.ts ./lib/security/redact.ts
 COPY scanner/egress-proxy.ts ./scanner/egress-proxy.ts
+COPY scanner/network-guard.ts ./scanner/network-guard.ts
 COPY services/browser-worker/server.ts ./services/browser-worker/server.ts
 USER pwuser
 EXPOSE 8080

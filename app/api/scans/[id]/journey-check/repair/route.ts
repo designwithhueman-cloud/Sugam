@@ -21,7 +21,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (typeof body?.journeyId !== 'string') return err(400, 'bad_request', 'Say which journey to verify.');
   const kids = await db.select().from(schema.scanJourneyRuns).where(eq(schema.scanJourneyRuns.checkId, row.id)).orderBy(asc(schema.scanJourneyRuns.position));
   const kid = kids.find((k) => (k.journey as unknown as Journey).id === body.journeyId); if (!kid) return err(404, 'not_found', 'Journey not found.');
-  const tool = typeof body.tool === 'string' ? body.tool : (await builderChoices(row.projectId)).findings[`journey:${kid.journeyKey}`] ?? (await builderChoices(row.projectId)).project ?? 'lovable';
+  const saved = typeof body.tool === 'string' ? null : await builderChoices(row.projectId);
+  const tool = typeof body.tool === 'string' ? body.tool : saved!.findings[`journey:${kid.journeyKey}`] ?? saved!.project ?? 'lovable';
   if (!isTool(tool)) return err(400, 'unknown_tool', 'Pick the tool you fixed this in.');
   const r = await startRepair(row.projectId, kid.id, g.user.id, tool); if (!r.ok) return err(r.status, r.error, r.message);
   await setBuilder(row.projectId, g.user.id, 'finding', `journey:${kid.journeyKey}`, tool);

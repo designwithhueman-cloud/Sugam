@@ -9,6 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkUrl } from '../../lib/net/guard.ts';
 import { startEgressProxy } from '../../scanner/egress-proxy.ts';
+import { BROWSER_ARGS, createGuard, guardContext } from '../../scanner/network-guard.ts';
+import { mayMatter } from './ignored-senders.ts';
+import { REFUSED } from './insights.ts';
 import { createPolicy, type PolicyOptions } from '../policy-engine/index.ts';
 import { FlowRun, type Assertion, type AssertionResult, type Flow, type Step, type StepResult } from '../contracts/index.ts';
 
@@ -57,6 +60,9 @@ async function perform(page: Page, s: Step, timeout: number, testLogin: boolean)
 }
 export class BlockedStep extends Error {}
 
+// A replay only reads, like every other browser Avara drives. When a step fails after a request that might matter was refused, the step is "blocked" (could not check), not "failed".
+// Which refusals are ignored is in ignored-senders.ts, one service per line.
+
 export async function runFlow(flow: Flow, opts: RunOptions = {}): Promise<FlowRun> {
   const t0 = Date.now(), startedAt = new Date().toISOString(), timeout = opts.stepTimeoutMs ?? 5000, maxMs = opts.maxMs ?? 60000;
   const steps: StepResult[] = []; const consoleErrors: string[] = []; const failedRequests: FlowRun['failedRequests'] = [];
@@ -65,9 +71,16 @@ export async function runFlow(flow: Flow, opts: RunOptions = {}): Promise<FlowRu
   if (opts.screenshotDir) fs.mkdirSync(opts.screenshotDir, { recursive: true });
   await checkUrl(flow.startUrl);   // refuse a private start address before a browser exists
   const proxy = await startEgressProxy();
-  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
+  const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions', ...BROWSER_ARGS] });
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, proxy: { server: proxy.url } }); const page = await ctx.newPage();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, proxy: { server: proxy.url } });
+    // testLogin (fixture apps on this computer only, refused above otherwise) may write to the start page's own origin and nowhere else.
+    const own = new URL(flow.startUrl).origin; let refused = 0;
+    await guardContext(ctx, createGuard({ allowWrite: opts.testLogin ? (u) => new URL(u).origin === own : undefined, onBlock: (r) => { if (mayMatter(r.url(), r.resourceType())) refused++; } }));
+    const page = await ctx.newPage();
+    const mightBeOurs = (why: string) => `${REFUSED}Avara only reads, and ${refused} request${refused === 1 ? '' : 's'} that would send data ${refused === 1 ? 'was' : 'were'} refused. This step may depend on ${refused === 1 ? 'it' : 'them'}. (${why})`.slice(0, 400);
+    // A click, key press or fill that tried to send something was not verified, even when the page looks right: the server never got it. The run goes on, and cannot end "passed".
+    let unsent = false;
     page.on('console', (m) => { if (m.type() === 'error' && consoleErrors.length < 50) consoleErrors.push(m.text().slice(0, 300)); });
     page.on('requestfailed', (r) => { if (failedRequests.length < 50) failedRequests.push({ url: r.url().slice(0, 300), status: null, reason: (r.failure()?.errorText ?? 'failed').slice(0, 120) }); });
     page.on('response', (r) => { if (r.status() >= 400 && failedRequests.length < 50) failedRequests.push({ url: r.url().slice(0, 300), status: r.status(), reason: 'HTTP error' }); });
@@ -85,14 +98,22 @@ export async function runFlow(flow: Flow, opts: RunOptions = {}): Promise<FlowRu
         const p = await policy(s, page); if (!p.allow) { rec('blocked', p.reason); stopped = 'blocked'; continue; }
         const v = opts.beforeStep ? await opts.beforeStep(s, page) : { allow: true as const }; if (!v.allow) { rec('blocked', v.reason); stopped = 'blocked'; continue; }
       }
+      const before = refused; const acted = s.action === 'click' || s.action === 'press' || s.action === 'fill';
       try { await perform(page, s, timeout, !!opts.testLogin); } catch (e) {
-        if (e instanceof BlockedStep) { rec('blocked', e.message); stopped = 'blocked'; } else { rec('failed', (e as Error).message.split('\n')[0].replace(/^locator\.\w+: /, '').slice(0, 300)); stopped = 'failed'; }
+        const why = (e as Error).message.split('\n')[0].replace(/^locator\.\w+: /, '').slice(0, 300);
+        if (e instanceof BlockedStep) { rec('blocked', e.message); stopped = 'blocked'; } else if (refused) { rec('blocked', mightBeOurs(why)); stopped = 'blocked'; } else { rec('failed', why); stopped = 'failed'; }
         continue;
       }
+      const actedAt = Date.now();
       const results: AssertionResult[] = []; for (const a of s.expect) results.push(await settled(page, a, opts.assertWaitMs ?? 3000));
       const bad = results.find((r) => !r.passed);
-      if (bad) { rec('failed', `Expected ${bad.assertion.type.replace('_', ' ')} was not true: ${bad.observed}`, results); stopped = 'failed'; } else rec('passed', null, results);
+      const why = bad ? `Expected ${bad.assertion.type.replace('_', ' ')} was not true: ${bad.observed}` : '';
+      // A handler's request reaches the guard a moment after the click. Usually the checks above have already taken that long; if not, wait only the rest (a longer pause starves scheduled checks).
+      if (acted && !bad && Date.now() - actedAt < 150) await page.waitForTimeout(150 - (Date.now() - actedAt));
+      if (bad && refused) { rec('blocked', mightBeOurs(why), results); stopped = 'blocked'; } else if (bad) { rec('failed', why, results); stopped = 'failed'; }
+      else if (acted && refused > before) { unsent = true; rec('blocked', `${REFUSED}the page tried to send data during this step. Avara only reads, so it never reached your server.`, results); }
+      else rec('passed', null, results);
     }
-    await lastShot; return done(stopped ?? 'passed');
+    await lastShot; return done(stopped ?? (unsent ? 'blocked' : 'passed'));
   } finally { await browser.close().catch(() => {}); await proxy.close().catch(() => {}); }
 }

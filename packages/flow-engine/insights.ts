@@ -2,6 +2,10 @@
 // step means in plain words. Pure functions over FlowRun (no browser, no I/O), so the app, the worker and tests share them.
 import type { FlowRun, StepResult } from '../contracts/index.ts';
 
+/** How a step's error begins when it is "blocked" because a request it tried to send was refused (a replay only reads), as opposed to a step a safety rule would not do. */
+export const REFUSED = 'Request refused: ';
+export const wasRefused = (s: { status: string; error?: string | null }) => s.status === 'blocked' && !!s.error?.startsWith(REFUSED);
+
 const failedStep = (r: FlowRun) => r.steps.find((s) => s.status === 'failed' || s.status === 'blocked')?.stepId ?? null;
 
 /** Runs a flow, and if it failed, once more. A run that passes on the repeat is reported as passed but flaky; two failures at different steps are
@@ -24,10 +28,14 @@ const reqKey = (r: FlowRun['failedRequests'][number]) => `${r.status ?? r.reason
 
 /** What a blocked run did and did not check, from its actual results. The engine's own first page load ("start") is not one of the flow's steps and is not counted. */
 export function blockedSummary(run: FlowRun): { verified: number; stoppedAt: string; notChecked: number; sentence: string } | null {
-  const i = run.steps.findIndex((s) => s.status === 'blocked'); if (i < 0) return null;
+  const rule = run.steps.findIndex((s) => s.status === 'blocked' && !wasRefused(s)); const i = rule >= 0 ? rule : run.steps.findIndex((s) => s.status === 'blocked'); if (i < 0) return null;
   const verified = run.steps.filter((s) => s.stepId !== 'start' && s.status === 'passed').length;
   const notChecked = run.steps.filter((s) => s.status === 'skipped').length;
   const stoppedAt = /^Blocked by policy \([^)]+\): .*?“([^”]{1,60})”/.exec(run.steps[i].error ?? '')?.[1] ?? run.steps[i].stepId;
+  if (wasRefused(run.steps[i])) {
+    const rest = verified ? ` ${verified} other step${verified === 1 ? '' : 's'} passed.` : '';
+    return { verified, stoppedAt: run.steps[i].stepId, notChecked, sentence: `At ‘${run.steps[i].stepId}’ the page tried to send data. Avara only reads, so it refused, and whether that works was not checked.${rest}` };
+  }
   const sentence = verified === 0 ? `Avara stopped at the first step, ‘${stoppedAt}’, because of a safety rule. Nothing was verified, so the flow outcome is unknown.`
     : `Avara verified ${verified} step${verified === 1 ? '' : 's'}, then stopped before ‘${stoppedAt}’ because of a safety rule. The flow outcome is unknown.`;
   return { verified, stoppedAt, notChecked, sentence };
@@ -38,7 +46,7 @@ export function blockedSummary(run: FlowRun): { verified: number; stoppedAt: str
 export function compareRuns(before: FlowRun, after: FlowRun): RunComparison {
   const empty = { newConsoleErrors: [] as string[], newFailedRequests: [] as string[] };
   if (after.status === 'blocked') {
-    const b = blockedSummary(after)!; const steps: StepChange[] = after.steps.flatMap((s): StepChange[] => s.status === 'blocked' ? [{ stepId: s.stepId, outcome: 'skipped_for_safety' }] : s.status === 'skipped' ? [{ stepId: s.stepId, outcome: 'not_checked' }] : []);
+    const b = blockedSummary(after)!; const steps: StepChange[] = after.steps.flatMap((s): StepChange[] => s.status === 'blocked' ? [{ stepId: s.stepId, outcome: wasRefused(s) ? 'not_checked' : 'skipped_for_safety' }] : s.status === 'skipped' ? [{ stepId: s.stepId, outcome: 'not_checked' }] : []);
     if (before.status === 'failed') return { result: 'could_not_verify_after_failure', summary: 'The previous run failed. This run couldn’t verify whether it was fixed.', steps, ...empty };
     return { result: 'could_not_verify', summary: b.sentence, steps, ...empty };
   }
@@ -70,6 +78,7 @@ export function compareRuns(before: FlowRun, after: FlowRun): RunComparison {
 
 /** A failed or blocked step in everyday words. Returns null for steps that did not fail. */
 export function plainStep(s: StepResult): string | null {
+  if (wasRefused(s)) return 'Not verified: the page tried to send data during this step and Avara, which only reads, refused it. Check this one by hand.';
   if (s.status === 'blocked') {
     const m = /^Blocked by policy \(([^)]+)\): (.*)$/.exec(s.error ?? '');
     return m ? `Skipped for safety: Avara did not do this step on purpose: ${m[2].replace(/\.$/, '')}. Flows never submit forms, sign in, spend money or leave your site.` : 'Skipped for safety: Avara did not do this step on purpose, because it could change something on your site.';

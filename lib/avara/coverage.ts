@@ -6,7 +6,7 @@ import { getDb, schema } from '../db/index.ts';
 import { ruleLoader } from '../../src/engines/rule-engine/RuleLoader.ts';
 import { recordsFromHistory, summarize, bucketOf, type CoverageSummary, type RuleRecord } from '../../src/engines/rule-engine/RuleCoverage.ts';
 import { profileFromRecords, scoreRecords, type ScoreResult } from './scoring.ts';
-import { canonicalFor, type CatCode } from './catalog.ts';
+import { canonicalFor } from './catalog.ts';
 
 export type ScanCoverage = {
   records: RuleRecord[]; summary: CoverageSummary;

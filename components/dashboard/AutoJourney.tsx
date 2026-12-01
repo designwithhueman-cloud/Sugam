@@ -2,7 +2,6 @@
 // Journeys page: what the latest scan found and replayed on its own, one closed row per journey. Opening a row shows what happened; a broken one
 // shows why, the fix for the person's tool and Verify repair. The long lists (what was verified, steps, paths left out) stay one more click away.
 import * as React from 'react';
-import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { StepList, type Step } from '@/components/dashboard/flow-steps.tsx';
 import { cn } from '@/lib/utils.ts';

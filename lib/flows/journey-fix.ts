@@ -139,7 +139,7 @@ export const OUTCOME_TEXT: Record<RepairOutcome, string> = {
   fixed_but_regressed: 'The journey works again, but another journey that worked before is now failing. Fix that before you publish.',
   not_fixed: 'Not fixed yet. The journey still fails.',
   not_fixed_and_regressed: 'Not fixed, and another journey that worked before is now failing as well.',
-  could_not_verify: 'Avara could not finish checking this. The journey browser was busy or a safety rule stopped it. Your fix has not been judged either way.',
+  could_not_verify: 'Avara could not finish checking this. The journey browser was busy, a safety rule stopped it, or the page tried to send data, which Avara refuses. Your fix has not been judged either way.',
   unreliable: 'This journey gives different answers on repeat runs, so the result cannot be trusted yet. Run it again.',
 };
 

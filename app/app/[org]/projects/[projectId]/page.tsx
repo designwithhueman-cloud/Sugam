@@ -89,7 +89,7 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
   const auto = autoRow ? await checkView(autoRow) : null;   // the journey check of the latest scan, found and replayed on its own
   let security: { state: string; action: string; tone: string; clear?: boolean } | null = null;
   if (hasFeature(plan, 'exposure_checks')) {
-    const [verified, runs] = await Promise.all([isVerified(p.id, originOf(p.liveUrl)), latestRuns(p.id, 1)]);
+    const [verified, runs] = await Promise.all([isVerified(p.organizationId, originOf(p.liveUrl)), latestRuns(p.id, 1)]);
     const v = runs[0] ? verdict(runs[0].results) : null;
     security = !v ? { state: 'Not checked', action: verified ? 'Run checks' : 'Verify ownership', tone: 'bg-[#ece6ff] text-[#35197a]' }
       : v.level === 'ok' ? { state: 'No problems found', action: 'View', tone: 'bg-[#e8f7c9] text-[#33510a]', clear: true }
