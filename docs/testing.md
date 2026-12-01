@@ -26,6 +26,7 @@ Logs are in `.data/test-run/logs/`, a summary in `.data/test-run/results.json`.
 
 Always printed at the end of every run:
 
+- `probe-worker` (in-process group): the standing probe of the real browser worker. Writes on load, beacons, WebRTC and a click must never reach the page's server. Rerun after any guarded-browser change: `node --experimental-strip-types test/probe-worker.mjs`.
 - `audit-real-sites`: scans real public sites over the network. Run by hand, sparingly: `node test/audit-real-sites.mjs <outDir>`.
 - `reliability benchmark`: `npm run reliability` runs the preview-comparison reliability gate on fixture sites with a disposable database (about 3 minutes). See `docs/reliability-gate.md`. Its scorer tests (`reliability-score`) run in the in-process group.
 - `gemini-path (live case)`: sends one real Gemini request. Needs `GEMINI_API_KEY` and `GEMINI_LIVE=1`. The stub cases of this test still run in the in-process group.
