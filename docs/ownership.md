@@ -11,6 +11,8 @@ Refused: another site or path reached by a redirect, any other page, the page bo
 
 **Who it belongs to:** the workspace **and** the exact origin. Only an owner or admin can confirm. Subdomains, other schemes and other ports do not inherit. A project moved to another workspace takes no proof with it. Stored: origin, method, time and who confirmed; never the token. Records made before this rule were all removed (migration 0024).
 
+**If your home page redirects** to another path (for example `/en/`), verify with the DNS TXT record or the `/.well-known/` file instead: neither depends on the root document's path.
+
 **Re-checked before every Launch check:** the extra requests run only if the proof is still on the site or in DNS then (8 seconds at most). If it cannot be confirmed, that run stays passive and says why; the stored record is kept. There are no scheduled Launch checks.
 
 **Not covered:** the "verified" label on project pages shows the stored record, not a live check. A site that lets others write into `<head>` or upload that file can still be claimed. The batch runner (`scripts/batch.ts`), a command an operator runs, takes ownership on the operator's word (`--allow-active`).

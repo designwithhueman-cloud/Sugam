@@ -66,6 +66,10 @@ const tryIt = async (name, run) => { packets = 0; posts = 0; await run(); await 
 await tryIt('a scan, Lighthouse included', () => scanUrl(CHAT, 'wcag22aa', undefined, { perf: true }));
 await tryIt('a saved journey replay', () => runFlow(parseFlow({ id: 'rtc', name: 'rtc', startUrl: CHAT, steps: [{ id: 'w', action: 'wait_for', selector: '#has' }] }).flow, { assertWaitMs: 1500 }));
 await tryIt('finding journeys', () => discover(CHAT));
+// Rescan verification uses two further browsers (the page, and the page with a patch applied). The page here has a button so each has something to measure.
+const { verifyProbes: verifyRtc, remeasureWithCss } = await import('../scanner/avara-verify.ts');
+await tryIt('rescan verification of a fix', () => verifyRtc(CHAT, [{ kind: 'workflow', viewport: 'mobile', width: 390, widths: [390], text: 'Pricing', selector: 'a[href="/pricing"]' }], { perf: null, pageWidths: {} }));
+await tryIt('trying a style patch before it is applied', () => remeasureWithCss(CHAT, 'a { color: #000 }', 'Pricing', null, [390]));
 rtc.close(); udp.close();
 
 shop.close(); other.close();

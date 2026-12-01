@@ -35,3 +35,6 @@ One row per check that did not run on a site, with a category: `ownership_gated`
 
 ## Tests
 `test/batch-runner.mjs` runs on controlled fixtures only: manifest refusals, CSV safety, the statistics, the run, ownership gating, masking, the report, planted recall.
+
+## Known hole
+The batch runner takes ownership on the operator's word (`owned: true` with `--allow-active`). It is a command an operator runs; nothing in the app reaches it. **If it ever becomes reachable from the app, ownership on the operator's word is a real vulnerability.**
