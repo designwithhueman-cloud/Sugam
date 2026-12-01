@@ -41,7 +41,7 @@ export default async function PageSecurity({ params }: { params: Promise<{ org: 
   const items = view ? [...(view.primary ? [view.primary] : []), ...view.others].filter((i) => i.level !== 'review') : []; const review = view ? [...(view.primary ? [view.primary] : []), ...view.others].filter((i) => i.level === 'review') : [];
   const groups = [...GROUPS.map(([g]) => g), 'Other'].map((g) => [g, items.filter((i) => groupOf(i) === g)] as const).filter(([, l]) => l.length);
   const plan = await planForProject(projectId); const exposure = hasFeature(plan, 'exposure_checks');   // the one entitlement policy
-  const origin = originOf(p.liveUrl); const verified = exposure ? await isVerified(projectId, origin) : false; const token = exposure && origin ? ownershipToken(projectId, origin) : null; const runs = exposure ? await latestRuns(projectId, 2) : [];
+  const origin = originOf(p.liveUrl); const verified = exposure ? await isVerified(pa.project.organizationId, origin) : false; const token = exposure && origin ? ownershipToken(pa.project.organizationId, origin) : null; const runs = exposure ? await latestRuns(projectId, 2) : [];
   const href = (it: Item) => (latest ? `/scans/${latest.id}${it.issueId ? `?issue=${it.issueId}` : ''}` : base);
   const analyzers = view?.scope?.analyzers ?? [];
 
@@ -90,7 +90,7 @@ export default async function PageSecurity({ params }: { params: Promise<{ org: 
         <h2 id="sec-h" className={h2}>Security</h2>
         <p className="mt-1 text-sm text-pine-600">{runs[0] ? verdict(runs[0].results).headline : 'Not checked yet.'} Looks for leaked keys, public private files and open customer data.</p>
         <details className="mt-2"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-ink underline underline-offset-4">{verified ? 'Run or view the checks' : 'Verify ownership and run the checks'}</summary>
-        <LaunchCheckPanel projectId={projectId} liveUrl={p.liveUrl} verified={verified} tag={token ? metaTag(token) : null} canVerify={canManage(pa.role)}
+        <LaunchCheckPanel projectId={projectId} liveUrl={p.liveUrl} verified={verified} token={token} origin={origin} tag={token ? metaTag(token) : null} canVerify={canManage(pa.role)}
           initial={runs[0] ? { at: runs[0].at, active: runs[0].active, results: runs[0].results, verdict: verdict(runs[0].results) } : null} />
         </details>
       </Panel>

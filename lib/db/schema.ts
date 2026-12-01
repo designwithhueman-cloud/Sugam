@@ -658,12 +658,12 @@ export const alertDeliveries = pgTable('alert_deliveries', {
 // A project's owner proves control of its live address once per origin. Only then do the extra read-only requests (files, source maps, tables) run.
 export const siteVerifications = pgTable('site_verifications', {
   id: uuid('id').primaryKey().defaultRandom(),
-  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),   // ownership belongs to a workspace and an exact origin
   origin: text('origin').notNull(),
-  method: text('method').notNull(),                       // meta | file
+  method: text('method').notNull(),                       // meta | file | dns
   verifiedBy: uuid('verified_by').references(() => users.id, { onDelete: 'set null' }),
   verifiedAt: ts('verified_at').notNull().defaultNow(),
-}, (t) => [uniqueIndex('site_verifications_project_origin').on(t.projectId, t.origin)]);
+}, (t) => [uniqueIndex('site_verifications_org_origin').on(t.organizationId, t.origin)]);
 
 export const exposureRuns = pgTable('exposure_runs', {
   id: uuid('id').primaryKey().defaultRandom(),

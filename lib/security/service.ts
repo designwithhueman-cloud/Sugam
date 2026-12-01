@@ -19,7 +19,9 @@ export async function runExposureCheck(project: { id: string; liveUrl: string | 
   last.set(project.id, Date.now());
   const db = await getDb();
   // The extra requests run only for an owner whose proof is still on the live site NOW, not just once in the past. A site that cannot be read keeps its stored record; this run stays passive.
-  const proof = (await isVerified(project.id, originOf(project.liveUrl))) ? await checkOwnership(project.id, project.liveUrl) : null;
+  // The workspace is read from the database, never taken from the caller: a project that moved takes no proof with it.
+  const [owner] = await db.select({ organizationId: schema.projects.organizationId }).from(schema.projects).where(eq(schema.projects.id, project.id));
+  const proof = owner && (await isVerified(owner.organizationId, originOf(project.liveUrl))) ? await checkOwnership(owner.organizationId, project.liveUrl) : null;
   const active = proof?.ok === true;
   const inactiveReason = proof && !proof.ok ? `These checks did not run: we could not confirm your verification line on your live site just now. ${proof.message}` : undefined;
   const testBase = process.env.ALLOW_PRIVATE_HOSTS ? process.env.LC_TEST_SUPABASE_BASE : undefined;   // tests only: points the database check at a fixture; unset in production

@@ -2,21 +2,12 @@
 // cookie; it can follow progress and see the teaser. Signing up or logging in attaches every
 // claimed scan to the account. Claims are HMAC-signed, so they cannot be forged for other scans.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { cookies } from 'next/headers';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb, schema } from './db/index.ts';
+import { appSecret as secret } from './app-secret.ts';
 
 const COOKIE = 'sugam_claims';
-let cached: string | null = null;
-function secret(): string {
-  if (process.env.SUGAM_SECRET) return process.env.SUGAM_SECRET;
-  if (cached) return cached;
-  const p = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data', 'secret');
-  try { cached = fs.readFileSync(p, 'utf8').trim(); } catch { cached = crypto.randomBytes(32).toString('hex'); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, cached, { mode: 0o600 }); }
-  return cached;
-}
 const sign = (id: string) => crypto.createHmac('sha256', secret()).update(id).digest('base64url').slice(0, 32);
 
 export async function claimedScanIds(): Promise<string[]> {
@@ -39,4 +30,4 @@ export async function claimForUser(userId: string) {
 }
 export async function isClaimed(scanId: string) { return (await claimedScanIds()).includes(scanId); }
 
-export { secret as appSecret };   // also used to sign site-ownership tokens
+export { secret as appSecret };   // also used to sign site-ownership tokens (lib/app-secret.ts)

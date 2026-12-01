@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth.ts';
 import { projectAccess, sameOrigin } from '@/lib/access.ts';
 import { isVerified, metaTag, originOf, ownershipToken } from '@/lib/security/ownership.ts';
+import { FILE_PATH, dnsHost, dnsValue } from '@/lib/security/ownership-proof.ts';
 import { latestRuns, runExposureCheck } from '@/lib/security/service.ts';
 import { verdict } from '@/packages/security-exposure/index.ts';
 import { hasFeature } from '@/lib/plans.ts';
@@ -19,9 +20,9 @@ async function gate(projectId: string) {
 
 export async function GET(_req: Request, ctx: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await ctx.params; const g = await gate(projectId); if ('res' in g) return g.res;
-  const origin = originOf(g.project.liveUrl); const token = origin ? ownershipToken(projectId, origin) : null;
+  const origin = originOf(g.project.liveUrl); const token = origin ? ownershipToken(g.project.organizationId, origin) : null;
   const runs = await latestRuns(projectId);
-  return NextResponse.json({ liveUrl: g.project.liveUrl, origin, verified: await isVerified(projectId, origin), token, tag: token ? metaTag(token) : null, runs, verdict: runs[0] ? verdict(runs[0].results) : null });
+  return NextResponse.json({ liveUrl: g.project.liveUrl, origin, verified: await isVerified(g.project.organizationId, origin), token, tag: token ? metaTag(token) : null, file: origin ? origin + FILE_PATH : null, dns: origin && token && dnsHost(origin) ? { host: dnsHost(origin), value: dnsValue(token) } : null, runs, verdict: runs[0] ? verdict(runs[0].results) : null });
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ projectId: string }> }) {
