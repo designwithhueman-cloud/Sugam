@@ -673,6 +673,7 @@ export const scanSecurity = pgTable('scan_security', {
   status: text('status').notNull().default('queued'),        // queued | running | done | failed
   reason: text('reason'),                                    // when failed: blocked_url | timed_out | masking_failed | interrupted | failed
   message: text('message'),
+  active: boolean('active').notNull().default(false),             // true when the ownership checks (SEC-012 to SEC-014) ran for this scan: a paid plan, the site proved, and the proof re-checked on the live site
   results: jsonb('results').$type<Record<string, unknown>[]>(),   // check results only, masked
   tracks: jsonb('tracks').$type<Record<string, unknown>[]>(),     // SEC-001 to SEC-010, read from the scan's own page signals when the scan finishes (masked)
   claimedBy: text('claimed_by'), claimedAt: ts('claimed_at'),

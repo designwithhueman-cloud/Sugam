@@ -9,7 +9,7 @@ import { getDb, schema } from '../db/index.ts';
 import { auditSite, limitDetail, type ExposureResult } from '../../packages/security-exposure/index.ts';
 import { BlockedUrlError, checkUrl } from '../net/guard.ts';
 import { logError, redactDeep, redactText } from './redact.ts';
-import { detailAllowed } from './service.ts';
+import { detailAllowed, performExposureCheck } from './service.ts';
 
 const INSTANCE = crypto.randomUUID();
 const STALE_MS = () => Number(process.env.AUTO_SECURITY_STALE_MS) || 300_000;
@@ -55,16 +55,20 @@ const fail = async (row: Row, reason: string, message: string) => { const db = a
 
 async function processRow(row: Row): Promise<void> {
   try {
-    const db = await getDb(); const [scan] = await db.select({ url: schema.scans.url }).from(schema.scans).where(eq(schema.scans.id, row.scanId));
+    const db = await getDb(); const [scan] = await db.select({ url: schema.scans.url, projectId: schema.scans.projectId }).from(schema.scans).where(eq(schema.scans.id, row.scanId));
     if (!scan) return void (await fail(row, 'failed', 'The scan no longer exists.'));
     try { await checkUrl(scan.url); } catch (e) { if (e instanceof BlockedUrlError) return void (await fail(row, 'blocked_url', e.message)); throw e; }
     const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(Object.assign(new Error('timed out'), { code: 'timed_out' })), DEADLINE_MS()).unref());
-    const raw = await Promise.race([auditSite(scan.url, { active: false, inactiveReason: NOT_CHECKED_REASON }), timeout]);
+    // A project scan goes through the one shared check: it runs the ownership checks too when the plan includes them, the scanned site's origin is proved, and the proof is on the live site right now.
+    // Anything else, and every scan without a project, stays passive with the reason. The kill switch AUTO_SECURITY_ACTIVE=off turns the ownership checks off everywhere.
+    const allowActive = process.env.AUTO_SECURITY_ACTIVE !== 'off';
+    const run = await Promise.race([scan.projectId ? performExposureCheck({ projectId: scan.projectId, url: scan.url, userId: null, record: 'active_only', allowActive }) : auditSite(scan.url, { active: false, inactiveReason: NOT_CHECKED_REASON }).then((results) => ({ results, active: false })), timeout]);
+    const raw = run.results; const active = run.active;
     // Mask, then check the mask held. If either step fails, nothing is stored: the check ends as "Could not check".
     let masked: ExposureResult[];
     try { masked = redactDeep(raw); const s = JSON.stringify(masked); if (redactText(s) !== s) throw new Error('masking did not hold'); }
     catch (e) { logError(`automatic security masking ${row.scanId}`, e); return void (await fail(row, 'masking_failed', 'The result could not be stored safely, so nothing was kept.')); }
-    await db.update(schema.scanSecurity).set({ status: 'done', results: masked as unknown as Record<string, unknown>[], finishedAt: new Date() }).where(eq(schema.scanSecurity.id, row.id));
+    await db.update(schema.scanSecurity).set({ status: 'done', active, results: masked as unknown as Record<string, unknown>[], finishedAt: new Date() }).where(eq(schema.scanSecurity.id, row.id));
   } catch (e) {
     const code = (e as { code?: string }).code === 'timed_out' ? 'timed_out' : 'failed';
     logError(`automatic security check ${row.scanId}`, e);
@@ -87,12 +91,14 @@ export type SecurityCheck = { id: string; title: string; state: CheckState; labe
 export type SecurityView = {
   status: 'checking' | 'done' | 'failed';
   verdict: { label: 'Exposure found' | 'No exposure found in checks run' | 'Could not check'; detail: string } | null;
-  checks: SecurityCheck[]; notChecked: string[]; footer: string; detail: boolean;
+  checks: SecurityCheck[]; notChecked: string[]; footer: string; accessNote: string | null; detail: boolean; active: boolean;
 };
 // Findings that mean something is exposed. The rest of SEC-001 to SEC-010 (hardening headers and the like) are suggestions: they never make the verdict "Exposure found".
 const TRANSPORT = new Set(['SEC-001', 'SEC-007', 'SEC-010']);
 export const FOOTER = 'Automated checks find a share of issues. This is not a security audit, not a PCI assessment, and not legal advice.';
 const NOT_CHECKED_ALWAYS = 'Database and storage exposure (requires ownership verification)';
+const NOT_BUILT = 'Public storage buckets, unauthenticated endpoints and write access (not checked in this version)';
+export const ACCESS_NOTE = 'These checks use only anonymous read access. They do not test signed-in access rules.';
 
 export async function securityView(scanId: string, opts: { projectId?: string | null } = {}): Promise<SecurityView | null> {
   const db = await getDb(); const [row] = await db.select().from(schema.scanSecurity).where(eq(schema.scanSecurity.scanId, scanId)); if (!row) return null;
@@ -104,9 +110,13 @@ export async function securityView(scanId: string, opts: { projectId?: string | 
   const s11 = results.find((r) => r.id === 'SEC-011');
   if (row.status === 'failed' || (row.status === 'done' && !s11)) checks.push({ id: 'SEC-011', title: 'Secret keys in your site’s code', state: 'could_not_check', label: 'not_checked', plain: row.message ?? 'The check could not finish.', evidence: [] });
   else if (s11) checks.push({ id: 'SEC-011', title: s11.title, state: s11.status === 'flag' ? 'exposure' : s11.status === 'pass' ? 'none_found' : 'could_not_check', label: 'observed', plain: s11.plain, evidence: s11.evidence, ...(s11.status === 'flag' ? { fix: s11.fix, yourself: s11.yourself } : {}) });
-  for (const id of ['SEC-012', 'SEC-013', 'SEC-014']) { const r = results.find((x) => x.id === id); checks.push({ id, title: r?.title ?? id, state: 'not_checked', label: 'not_checked', plain: r?.plain ?? NOT_CHECKED_REASON, evidence: [] }); }
+  for (const id of ['SEC-012', 'SEC-013', 'SEC-014']) {
+    const r = results.find((x) => x.id === id);
+    if (row.active && r && row.status === 'done') checks.push({ id, title: r.title, state: r.status === 'flag' ? 'exposure' : r.status === 'pass' ? 'none_found' : 'could_not_check', label: 'observed', plain: r.plain, evidence: r.evidence, ...(r.status === 'flag' ? { fix: r.fix, yourself: r.yourself } : {}) });
+    else checks.push({ id, title: r?.title ?? id, state: 'not_checked', label: 'not_checked', plain: r?.plain ?? NOT_CHECKED_REASON, evidence: [] });
+  }
   const status: SecurityView['status'] = row.status === 'failed' ? 'failed' : row.status === 'done' ? 'done' : 'checking';
-  const exposed = checks.some((c) => c.state === 'exposure'); const unknown = checks.find((c) => c.id === 'SEC-011')?.state === 'could_not_check';
-  const verdict: SecurityView['verdict'] = status === 'checking' ? null : exposed ? { label: 'Exposure found', detail: 'Something readable by anyone was found. See the items below.' } : unknown ? { label: 'Could not check', detail: 'The check could not finish, so this result says nothing either way.' } : { label: 'No exposure found in checks run', detail: 'This covers only the checks listed below. It does not mean nothing else is exposed.' };
-  return { status, verdict, checks, notChecked: [NOT_CHECKED_ALWAYS, ...checks.filter((c) => c.state === 'not_checked').map((c) => `${c.title} (needs a Creator or Agency plan and a proved site)`)], footer: FOOTER, detail };
+  const exposed = checks.some((c) => c.state === 'exposure'); const unknown = checks.find((c) => c.id === 'SEC-011')?.state === 'could_not_check'; const unfinished = checks.filter((c) => /^SEC-01[234]$/.test(c.id) && c.state === 'could_not_check').length;
+  const verdict: SecurityView['verdict'] = status === 'checking' ? null : exposed ? { label: 'Exposure found', detail: 'Something readable by anyone was found. See the items below.' } : unknown ? { label: 'Could not check', detail: 'The check could not finish, so this result says nothing either way.' } : { label: 'No exposure found in checks run', detail: `This covers only the checks listed below${unfinished ? `, and ${unfinished} of them could not finish` : ''}. It does not mean nothing else is exposed.` };
+  return { status, verdict, checks, notChecked: row.active ? [NOT_BUILT, ...checks.filter((c) => c.state === 'could_not_check' && /^SEC-01[234]$/.test(c.id)).map((c) => `${c.title} (could not finish)`)] : [NOT_CHECKED_ALWAYS, ...checks.filter((c) => c.state === 'not_checked').map((c) => `${c.title} (needs a Creator or Agency plan and a proved site)`)], footer: FOOTER, accessNote: row.active ? ACCESS_NOTE : null, detail, active: row.active };
 }

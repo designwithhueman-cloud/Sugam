@@ -45,7 +45,8 @@ export function SecurityPanel({ scanId }: { scanId: string }) {
       </ul>
       <details data-testid="security-not-checked" className="mt-2"><summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-ink underline underline-offset-4">Not checked, and why</summary>
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[15px] text-pine-700">{v.notChecked.map((n, i) => <li key={i}>{n}</li>)}</ul>
-        <p className="mt-2 text-sm text-pine-600">These checks run only on a plan that includes them, and only for a site you have shown is yours.</p></details>
+        <p className="mt-2 text-sm text-pine-600">{v.active ? 'The ownership checks ran for this scan.' : 'These checks run only on a plan that includes them, and only for a site you have shown is yours.'}</p></details>
+      {v.accessNote && <p className="mt-3 text-sm text-pine-600" data-testid="security-access-note">{v.accessNote}</p>}
       <p className="mt-3 text-sm text-pine-600">{v.footer}</p>
     </div></section>
   );

@@ -183,6 +183,13 @@
       "when": 1796459600000,
       "tag": "0025_scan_security",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796546000000,
+      "tag": "0026_scan_security_active",
+      "breakpoints": true
     }
   ]
 }
