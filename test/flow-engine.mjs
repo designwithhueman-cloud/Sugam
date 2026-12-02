@@ -36,6 +36,12 @@ check('the ignored list is exactly the pinned one (change it here too, on purpos
 check('listed senders and beacons are ignored, including subdomains', !mayMatter('https://eu.posthog.com/e', 'fetch') && !mayMatter('https://api.segment.io/v1/t', 'xhr') && !mayMatter('https://x.test/_vercel/insights/view', 'fetch') && !mayMatter('https://x.test/anything', 'ping'));
 check('the site’s own requests, databases, payments and look-alike hosts still count', ['https://x.test/api', 'https://abc.supabase.co/rest/v1/rpc', 'https://api.stripe.com/v1', 'https://notposthog.com/e', 'https://posthog.com.evil.test/e'].every((u) => mayMatter(u, 'fetch')) && mayMatter('https://x.test/submit', 'document'));
 
+// ---- a few senders are ignored only for their telemetry path, never for the whole host ----
+const { IGNORED_HOST_PATHS } = await import('../packages/flow-engine/ignored-senders.ts');
+check('the scoped list is exactly the pinned one: YouTube telemetry only (change it here too, on purpose)', IGNORED_HOST_PATHS.map((x) => `${x.host}${x.prefix}`).join() === 'youtube.com/youtubei/v1/log_event,youtube-nocookie.com/youtubei/v1/log_event');
+check('a YouTube telemetry beacon is ignored, from either host and their subdomains', !mayMatter('https://www.youtube.com/youtubei/v1/log_event?alt=json', 'xhr') && !mayMatter('https://www.youtube-nocookie.com/youtubei/v1/log_event', 'fetch') && !mayMatter('https://youtube.com/youtubei/v1/log_event', 'fetch'));
+check('any other request to those hosts still counts, and so does a look-alike host', ['https://www.youtube.com/youtubei/v1/player', 'https://www.youtube.com/youtubei/v1/log_eventx/../next', 'https://www.youtube.com/watch?v=x', 'https://www.youtube-nocookie.com/embed/x', 'https://notyoutube.com/youtubei/v1/log_event', 'https://youtube.com.evil.test/youtubei/v1/log_event', 'https://jnn-pa.googleapis.com/$rpc/google.internal.waa.v1.Waa/GenerateIT'].every((u) => mayMatter(u, 'xhr')));
+
 // ---- replays only read ----
 const http = await import('node:http'); const writes = { 4491: [], 4492: [] };
 let html = `<!doctype html><title>t</title><p id="out"></p><button id="send">Refresh preview</button><button id="dead">Dead</button><script>
