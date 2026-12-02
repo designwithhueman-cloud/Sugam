@@ -28,7 +28,7 @@ export const SERVER = [
   { id: 'phone-product', test: 'phone-product', args: (c) => ['check', c.base] },
   { id: 'redaction-server', test: 'redaction-server', args: (c) => [c.base], server: () => ({ ALLOW_PRIVATE_HOSTS: '127.0.0.1:4342' }), testEnv: () => ({ ALLOW_PRIVATE_HOSTS: '127.0.0.1:4342' }) },
   { id: 'diff-002-api', test: 'diff-002-api', args: (c) => [c.base], server: () => ({ AVARA_DIFF002_REFERENCES: 'fixture/site/diff002/references.json' }) },
-  { id: 'auto-security', test: 'auto-security', args: (c) => [c.base], server: () => ({ ALLOW_PRIVATE_HOSTS: '127.0.0.1:4336,127.0.0.1:4337' }), testEnv: () => ({ ALLOW_PRIVATE_HOSTS: '127.0.0.1:4336,127.0.0.1:4337' }) },
+  { id: 'auto-security', test: 'auto-security', args: (c) => [c.base], server: () => ({ ALLOW_PRIVATE_HOSTS: '127.0.0.1:4336,127.0.0.1:4337,localhost:4336', LC_TEST_SUPABASE_BASE: 'http://127.0.0.1:4336' }), testEnv: () => ({ ALLOW_PRIVATE_HOSTS: '127.0.0.1:4336,127.0.0.1:4337,localhost:4336' }) },
   { id: 'launch-check-api', test: 'launch-check-api', args: (c) => [c.base], server: () => ({ ALLOW_PRIVATE_HOSTS: `127.0.0.1:${LC_PORT}`, LC_TEST_SUPABASE_BASE: `http://127.0.0.1:${LC_PORT}` }), testEnv: () => ({ ALLOW_PRIVATE_HOSTS: `127.0.0.1:${LC_PORT}` }) },
   { id: 'ai-review-server', test: 'ai-review-server', args: (c) => [c.base, c.file('stub.log')], server: (c) => stubEnv({ GEMINI_STUB: 'review' })(c) },
   { id: 'fix-writer-server(ok)', test: 'fix-writer-server', args: (c) => [c.base, 'ok', c.file('stub.log'), c.file('gate')], ...gated('ok', 'ok') },

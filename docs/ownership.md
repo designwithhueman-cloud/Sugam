@@ -16,3 +16,6 @@ Refused: another site or path reached by a redirect, any other page, the page bo
 **Re-checked before every Launch check:** the extra requests run only if the proof is still on the site or in DNS then (8 seconds at most). If it cannot be confirmed, that run stays passive and says why; the stored record is kept. There are no scheduled Launch checks.
 
 **Not covered:** the "verified" label on project pages shows the stored record, not a live check. A site that lets others write into `<head>` or upload that file can still be claimed. The batch runner (`scripts/batch.ts`), a command an operator runs, takes ownership on the operator's word (`--allow-active`).
+
+## Automatic runs
+The ownership checks that start by themselves after a scan (`docs/passive-checks.md`) re-check the proof on the live site every time, exactly as the manual Launch check does. A removed or changed line, a moved project, or another origin means the checks do not run, and the report says why.
