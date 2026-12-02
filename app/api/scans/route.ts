@@ -10,6 +10,7 @@ import { clientIp } from '@/lib/ip.ts';
 import { redactText } from '@/lib/security/redact.ts';
 import { resolveSiteProject } from '@/lib/sites.ts';
 import { scheduleAutoJourney } from '@/lib/flows/auto.ts';
+import { scheduleAutoSecurity } from '@/lib/security/auto.ts';
 
 export const dynamic = 'force-dynamic';
 const hits = new Map<string, number[]>();
@@ -45,6 +46,7 @@ export async function POST(req: Request) {
   const project = site?.kind === 'project' ? site : null;
   const [scan] = await db.insert(schema.scans).values({ url, standard, goal: goalSafe, createdBy: user?.id ?? null, ...(project ? { projectId: project.projectId, environment: project.environment } : {}) }).returning({ id: schema.scans.id });
   await enqueueScan(scan.id);
+  await scheduleAutoSecurity(scan.id);   // the passive security check starts beside the scan on every plan, anonymous included: no button
   if (project) await scheduleAutoJourney(scan.id);   // the first journey check starts now, beside the scan (paid project scans only; one per scan)
   if (!user) await addClaim(scan.id);
   return NextResponse.json({ id: scan.id, ...(project ? { projectId: project.projectId, next: `/app/${project.orgSlug}/projects/${project.projectId}?scan=${scan.id}`, created: project.created } : site?.kind === 'standalone' && site.reason === 'plan_limit' ? { note: 'Your plan covers the sites it already tracks, so this was saved as a quick scan.' } : {}) }, { status: 202 });

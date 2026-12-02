@@ -665,6 +665,20 @@ export const siteVerifications = pgTable('site_verifications', {
   verifiedAt: ts('verified_at').notNull().defaultNow(),
 }, (t) => [uniqueIndex('site_verifications_org_origin').on(t.organizationId, t.origin)]);
 
+// The automatic passive security check of a scan (SEC-011 and the "not checked" list). One row per scan, started beside the scan on every plan, anonymous included. It reads the page and its
+// scripts with GET only. Results are stored MASKED (never a key, cookie value, file content or row); what a viewer may read of them is decided when they are read (lib/security/auto.ts).
+export const scanSecurity = pgTable('scan_security', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  scanId: uuid('scan_id').notNull().references(() => scans.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('queued'),        // queued | running | done | failed
+  reason: text('reason'),                                    // when failed: blocked_url | timed_out | masking_failed | interrupted | failed
+  message: text('message'),
+  results: jsonb('results').$type<Record<string, unknown>[]>(),   // check results only, masked
+  tracks: jsonb('tracks').$type<Record<string, unknown>[]>(),     // SEC-001 to SEC-010, read from the scan's own page signals when the scan finishes (masked)
+  claimedBy: text('claimed_by'), claimedAt: ts('claimed_at'),
+  createdAt: ts('created_at').notNull().defaultNow(), startedAt: ts('started_at'), finishedAt: ts('finished_at'),
+}, (t) => [uniqueIndex('scan_security_scan').on(t.scanId)]);
+
 export const exposureRuns = pgTable('exposure_runs', {
   id: uuid('id').primaryKey().defaultRandom(),
   projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),

@@ -176,6 +176,13 @@
       "when": 1796373200000,
       "tag": "0024_workspace_ownership",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796459600000,
+      "tag": "0025_scan_security",
+      "breakpoints": true
     }
   ]
 }

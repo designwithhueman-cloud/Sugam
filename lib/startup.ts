@@ -10,6 +10,7 @@ import { purgeExpiredScans } from './deletion.ts';
 import { logError } from './security/redact.ts';
 import { resumeDeployments, requeueStale, dispatchPending } from './flows/deployments.ts';
 import { resumeAutoJourneys, requeueStaleAuto, drainAuto } from './flows/auto.ts';
+import { drainSecurity } from './security/auto.ts';
 import { interruptRepairs } from './flows/repair.ts';
 import { resumeWatches, dispatchDueWatches } from './flows/monitor.ts';
 import { resumeAlerts, dispatchAlerts } from './flows/alerts.ts';
@@ -42,6 +43,8 @@ export function startBackgroundWork() {
     void resumeDeployments().then((n) => { if (n) console.log(`deployment comparisons after restart: ${n} dispatched again`); }, (e) => logError('deployment resume failed', e));
   });
   setInterval(() => { void requeueStale().then(() => dispatchPending()).catch((e) => logError('deployment resume failed', e)); }, 120_000).unref();
+  void drainSecurity();   // a passive security check that was queued or running when the process stopped is picked up again
+  setInterval(() => { void drainSecurity(); }, 120_000).unref();
   setInterval(() => { void requeueStaleAuto().then(() => drainAuto()).catch((e) => logError('journey check requeue failed', e)); }, 120_000).unref();
   // Release monitoring: pick watches and unsent alerts up again after a restart, then check what is due and send what is waiting on a timer.
   void resumeWatches().catch((e) => logError('watch resume failed', e)); void resumeAlerts().catch((e) => logError('alert resume failed', e));

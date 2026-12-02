@@ -15,6 +15,7 @@ import { avaraRows, insertAvara, outcomeRow } from './avara/persist.ts';
 import { launchRows, actionHitEvidence } from './launch/persist.ts';
 import { verifyProbes, remeasureWithCss, type Probe } from '../scanner/avara-verify.ts';
 import { runReview } from '../src/services/scan-service/index.ts';
+import { saveSecurityTracks } from './security/auto.ts';
 import { heroDiagnostic } from '../src/services/scan-service/hero-layout.ts';
 import { saveReview } from '../src/context/findings/index.ts';
 import { recordKnowledge } from '../src/context/knowledge/index.ts';
@@ -64,6 +65,7 @@ export async function runScanJob(scanId: string): Promise<void> {
     // (finishAiReview). Nothing a free user can open waits on it: the first fix comes from measured findings.
     const aiLater = aiAllowed && !!createLlmClient();
     const rv = process.env.AVARA_FAIL_ANALYZER === 'review' ? { review: null, error: 'forced failure' } : await runReview(out, a, av, { excluded: outsideLabels, ...(aiLater ? { llm: null, aiPending: true } : aiAllowed ? {} : { llm: null, aiExcluded: true }) });
+    if (rv.review) await saveSecurityTracks(scanId, (rv.review as unknown as { tracks?: { security?: unknown } }).tracks?.security);   // SEC-001 to SEC-010 are kept beside the scan's security check
     if (!rv.review) analyzers.review = { status: 'failed', message: `The rule review did not complete: ${rv.error ?? 'unknown error'}` }; else analyzers.review = { status: 'ok' };
     // DIFF-002 hero-layout comparison: diagnostic evidence kept beside the scan (never a finding, never scored), read through /api/scans/{id}/diagnostics.
     try { await putObject(`scans/${scanId}/diagnostics/diff-002.json`, JSON.stringify(heroDiagnostic(out))); } catch (e) { logError(`DIFF-002 diagnostic not stored ${scanId}`, e); }
