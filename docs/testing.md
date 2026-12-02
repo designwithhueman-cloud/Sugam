@@ -16,9 +16,13 @@ Logs are in `.data/test-run/logs/`, a summary in `.data/test-run/results.json`.
 
 | Group | What it needs | How it runs |
 |---|---|---|
-| **in-process** (68) | A browser. The runner starts the fixture site (`fixture/server.mjs`, port 4200) itself. | One test at a time, no app server. |
-| **server** (28 runs) | A browser, a built app (`npm run build`), and the seeded database (built on first use). | Every test gets its **own** app server (port 3390) on a **fresh copy** of the seeded database, so scan rate limits and leftover data from one test cannot fail the next. Includes the AI tests against the simulated model (`test/support/gemini-stub.mjs`) and the Launch check test. |
+| **in-process** (69) | A browser. The runner starts the fixture site (`fixture/server.mjs`, port 4200) itself. | One test at a time, no app server. |
+| **server** (29 runs) | A browser, a built app (`npm run build`), and the seeded database (built on first use). | Every test gets its **own** app server (port 3390) on a **fresh copy** of the seeded database, so scan rate limits and leftover data from one test cannot fail the next. Includes the AI tests against the simulated model (`test/support/gemini-stub.mjs`) and the Launch check test. |
 | **docker** (2) | Docker running and the `avara-browser-worker` image. | `browser-worker-container` needs only Docker; `flows-api` also gets its own app server. If Docker or the image is missing, these are printed as `SKIP` with the reason. They are never dropped silently. |
+
+`probe-worker` (in-process) is the standing probe of the real browser worker: writes on load, beacons, WebRTC and a click must never reach the page's server. Rerun it after any guarded-browser change: `node --experimental-strip-types test/probe-worker.mjs`.
+
+`auto-security` (server) pastes links as an anonymous visitor, a Free account and a paid account, against a leaky fixture and a site that is down, and checks the automatic passive security check (see `docs/passive-checks.md`). It takes about three minutes.
 
 `skill-rules` (in-process) fails when the rule summary in a project skill (`.claude/skills/`) no longer matches the rules; regenerate it with `node scripts/gen-skill-rules.mjs`.
 
@@ -26,7 +30,6 @@ Logs are in `.data/test-run/logs/`, a summary in `.data/test-run/results.json`.
 
 Always printed at the end of every run:
 
-- `probe-worker` (in-process group): the standing probe of the real browser worker. Writes on load, beacons, WebRTC and a click must never reach the page's server. Rerun after any guarded-browser change: `node --experimental-strip-types test/probe-worker.mjs`.
 - `audit-real-sites`: scans real public sites over the network. Run by hand, sparingly: `node test/audit-real-sites.mjs <outDir>`.
 - `reliability benchmark`: `npm run reliability` runs the preview-comparison reliability gate on fixture sites with a disposable database (about 3 minutes). See `docs/reliability-gate.md`. Its scorer tests (`reliability-score`) run in the in-process group.
 - `gemini-path (live case)`: sends one real Gemini request. Needs `GEMINI_API_KEY` and `GEMINI_LIVE=1`. The stub cases of this test still run in the in-process group.
