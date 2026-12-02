@@ -2,7 +2,7 @@
 // Run: node --experimental-strip-types test/security-exposure.mjs
 const PL = 4321, PC = 4322; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${PL},127.0.0.1:${PC}`;
 const { createLeakyApp, SERVICE, STRIPE, ANON, OPEN_ROW } = await import('../fixture/apps/leaky-app.mjs');
-const { auditSite, scanCode, compareExposure, verdict } = await import('../packages/security-exposure/index.ts');
+const { auditSite, scanCode, compareExposure, verdict, limitDetail } = await import('../packages/security-exposure/index.ts');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 const listen = (s, port) => new Promise((r) => s.listen(port, '127.0.0.1', r));
 const leaky = createLeakyApp({ leaky: true }), clean = createLeakyApp({ leaky: false }); await listen(leaky, PL); await listen(clean, PC);
@@ -45,5 +45,19 @@ const by = (r, id) => r.find((x) => x.id === id);
   ok(verdict(after).level === 'stop' && verdict([R('SEC-011', 'flag', 'medium')]).level === 'fix', 'verdict: critical stops, lesser problems say fix first');
   ok(verdict([R('SEC-011', 'pass'), R('SEC-012', 'unverified', null, true)]).level === 'partial', 'verdict: unchecked active checks are never reported as fine');
   ok(verdict([R('SEC-011', 'pass'), R('SEC-012', 'pass', null, true)]).level === 'ok' && !/safe/i.test(verdict([R('SEC-011', 'pass')]).headline), 'verdict: ok says what was checked, never "safe"'); }
+
+// detail limits: a viewer without the site proved sees WHAT was found and how many, never where or a preview (the strip happens on the server, so no API or export can return more)
+{ const full = await auditSite(`http://127.0.0.1:${PL}/`, opts(PL, true)); const lim = limitDetail(full, false); const l11 = by(lim, 'SEC-011'), f11 = by(full, 'SEC-011');
+  const all = JSON.stringify(lim);
+  ok(l11.status === 'flag' && l11.severity === f11.severity && l11.plain === f11.plain && l11.fix === f11.fix && l11.title === f11.title, 'limited: SEC-011 keeps its status, severity, wording and fix');
+  ok(l11.evidence.length >= 1 && l11.evidence.every((e) => /^\d+ × [^:]+$/.test(e) && !/ \(in /.test(e)), `limited: SEC-011 lists only a type and a count (got ${JSON.stringify(l11.evidence)})`);
+  ok(l11.evidence.reduce((n, e) => n + Number(e.split(' ')[0]), 0) === f11.evidence.length, 'limited: the counts add up to the number of secrets found');
+  ok(!all.includes(STRIPE) && !all.includes(SERVICE) && !/ \(in /.test(all) && !/\/assets\/|home page HTML/.test(JSON.stringify(l11)), 'limited: no secret, preview or location is left in SEC-011');
+  for (const id of ['SEC-012', 'SEC-013', 'SEC-014']) { const f = by(full, id), l = by(lim, id); ok(l.status === f.status && l.severity === f.severity && (f.status !== 'flag' || (l.evidence.length === 1 && /^\d+ found$/.test(l.evidence[0]))), `limited: ${id} keeps its verdict and shows a count, no paths, tables or columns (got ${JSON.stringify(l.evidence)})`); }
+  ok(!all.includes(OPEN_ROW), 'limited: no row data anywhere');
+  ok(JSON.stringify(limitDetail(lim, false)) === all, 'limited: applying it twice changes nothing');
+  ok(JSON.stringify(limitDetail(full, true)) === JSON.stringify(full), 'detail allowed (site proved on a paid plan): results are returned as they are');
+  ok(by(limitDetail(await auditSite(`http://127.0.0.1:${PC}/`, opts(PC, false)), false), 'SEC-011').status === 'pass', 'limited: a pass stays a pass');
+  ok(JSON.stringify(full) !== all && JSON.stringify(full).includes(' (in '), 'the unlimited result is untouched by limiting a copy'); }
 
 leaky.close(); clean.close(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

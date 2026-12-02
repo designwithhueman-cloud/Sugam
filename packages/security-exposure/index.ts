@@ -128,6 +128,21 @@ export async function auditSite(url: string, o: AuditOptions): Promise<ExposureR
 }
 
 // ---- verdict and before/after ----
+/** What a viewer may see of a finding's detail. Without detail (the site is not proved to be theirs, or the plan does not include it) a flagged result keeps its status, severity, wording and fix but
+ *  lists only WHAT was found and how many: "2 × Stripe secret key". Where a key sits, its masked preview, file paths, table and column names never leave the server. Applied where results are read,
+ *  so an API response, an export and a page all get the same answer. Fails closed: an unrecognised evidence line is counted, never copied. Applying it twice changes nothing. */
+export function limitDetail(results: ExposureResult[], detail: boolean): ExposureResult[] {
+  if (detail) return results;
+  return results.map((r) => {
+    if (r.status !== 'flag' || !r.evidence.length) return r;
+    if (r.evidence.every((e) => /^\d+ × [^:]+$/.test(e) && !/ \(in /.test(e)) || (r.evidence.length === 1 && /^\d+ found$/.test(r.evidence[0]))) return r;
+    if (r.id !== 'SEC-011') return { ...r, evidence: [`${r.evidence.length} found`] };
+    const counts = new Map<string, number>();
+    for (const e of r.evidence) { const m = /^([^:]{1,60}): /.exec(e); const kind = m ? m[1] : 'secret key'; counts.set(kind, (counts.get(kind) ?? 0) + 1); }
+    return { ...r, evidence: [...counts].map(([k, n]) => `${n} × ${k}`) };
+  });
+}
+
 export type Verdict = { level: 'stop' | 'fix' | 'partial' | 'ok'; headline: string; detail: string };
 /** One plain sentence a founder can act on. "ok" never says "safe": it says what was and was not checked. */
 export function verdict(results: ExposureResult[]): Verdict {
