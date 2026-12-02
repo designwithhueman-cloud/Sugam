@@ -145,11 +145,11 @@ export function limitDetail(results: ExposureResult[], detail: boolean): Exposur
 
 export type Verdict = { level: 'stop' | 'fix' | 'partial' | 'ok'; headline: string; detail: string };
 /** One plain sentence a founder can act on. "ok" never says "safe": it says what was and was not checked. */
-export function verdict(results: ExposureResult[]): Verdict {
+export function verdict(results: ExposureResult[], o: { ownershipChecks?: boolean } = {}): Verdict {   // ownershipChecks false: the plan does not include them, so the wording must not ask for a step the viewer cannot take
   const flags = results.filter((r) => r.status === 'flag'); const unverified = results.filter((r) => r.status === 'unverified' && r.active);
   if (flags.some((r) => r.severity === 'critical')) return { level: 'stop', headline: 'Don’t launch yet', detail: `${flags.length} serious problem${flags.length === 1 ? '' : 's'} could expose your keys or your customers’ data. Fix ${flags.length === 1 ? 'it' : 'them'} first.` };
   if (flags.length) return { level: 'fix', headline: 'Fix these first', detail: `${flags.length} problem${flags.length === 1 ? '' : 's'} found. None exposes customer data directly, but they make an attack easier.` };
-  if (unverified.length) return { level: 'partial', headline: 'Only partly checked', detail: 'We found nothing wrong in what we could check. Confirm you own the site to run the rest.' };
+  if (unverified.length) return { level: 'partial', headline: 'Only partly checked', detail: o.ownershipChecks === false ? 'We found nothing wrong in what we could check. The rest of the checks are part of Creator and Agency, and also need the site to be proved yours.' : 'We found nothing wrong in what we could check. Confirm you own the site to run the rest.' };
   return { level: 'ok', headline: 'No exposure problems found', detail: 'We checked for leaked keys, public private files, public source code and open database tables, and found none. This does not cover every possible weakness.' };
 }
 

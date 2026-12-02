@@ -44,6 +44,7 @@ const by = (r, id) => r.find((x) => x.id === id);
   ok(c['SEC-011'] === 'fixed' && c['SEC-012'] === 'new' && c['SEC-013'] === 'newly_found' && c['SEC-014'] === 'still_open', `comparison outcomes (got ${JSON.stringify(c)})`);
   ok(verdict(after).level === 'stop' && verdict([R('SEC-011', 'flag', 'medium')]).level === 'fix', 'verdict: critical stops, lesser problems say fix first');
   ok(verdict([R('SEC-011', 'pass'), R('SEC-012', 'unverified', null, true)]).level === 'partial', 'verdict: unchecked active checks are never reported as fine');
+  ok(verdict([R('SEC-011', 'pass'), R('SEC-012', 'unverified', null, true)], { ownershipChecks: false }).level === 'partial' && !/Confirm you own/.test(verdict([R('SEC-011', 'pass'), R('SEC-012', 'unverified', null, true)], { ownershipChecks: false }).detail) && /Confirm you own/.test(verdict([R('SEC-011', 'pass'), R('SEC-012', 'unverified', null, true)]).detail), 'verdict: a plan without the ownership checks is never told to confirm ownership, and the level is the same');
   ok(verdict([R('SEC-011', 'pass'), R('SEC-012', 'pass', null, true)]).level === 'ok' && !/safe/i.test(verdict([R('SEC-011', 'pass')]).headline), 'verdict: ok says what was checked, never "safe"'); }
 
 // detail limits: a viewer without the site proved sees WHAT was found and how many, never where or a preview (the strip happens on the server, so no API or export can return more)

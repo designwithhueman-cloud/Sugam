@@ -19,7 +19,7 @@ function Copy({ text, label }: { text: string; label: string }) {
   return <Button type="button" variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* clipboard blocked */ } }}>{done ? 'Copied' : label}</Button>;
 }
 
-export function LaunchCheckPanel({ projectId, liveUrl, verified: v0, tag, token, origin, canVerify, initial }: { projectId: string; liveUrl: string | null; verified: boolean; tag: string | null; token: string | null; origin: string | null; canVerify: boolean; initial: Latest | null }) {
+export function LaunchCheckPanel({ projectId, liveUrl, verified: v0, tag, token, origin, canVerify, ownershipChecks = true, initial }: { ownershipChecks?: boolean; projectId: string; liveUrl: string | null; verified: boolean; tag: string | null; token: string | null; origin: string | null; canVerify: boolean; initial: Latest | null }) {
   const [verified, setVerified] = React.useState(v0); const [latest, setLatest] = React.useState<Latest | null>(initial); const [changes, setChanges] = React.useState<Change[]>([]);
   const [busy, setBusy] = React.useState<'run' | 'verify' | null>(null); const [note, setNote] = React.useState<string | null>(null);
   const base = `/api/projects/${projectId}/launch-check`;
@@ -45,7 +45,7 @@ export function LaunchCheckPanel({ projectId, liveUrl, verified: v0, tag, token,
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <section aria-labelledby="lc-run" className="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
         <h2 id="lc-run" className="text-lg font-semibold text-ink">Check {liveUrl}</h2>
-        <p className="mt-1 text-sm text-slate-600">{verified ? 'Ownership confirmed. All four checks will run.' : 'Without confirming ownership we only read your site’s code for leaked keys. Confirm ownership to also check for public files, public source code and open tables.'}</p>
+        <p className="mt-1 text-sm text-slate-600">{verified ? 'Ownership confirmed. All four checks will run.' : ownershipChecks ? 'Without confirming ownership we only read your site’s code for leaked keys. Confirm ownership to also check for public files, public source code and open tables.' : 'We read your site’s code for leaked keys. The checks for public files, public source code and open tables are part of Creator and Agency.'}</p>
         <div className="mt-4 flex flex-wrap items-center gap-3"><Button type="button" onClick={run} disabled={busy !== null}>{busy === 'run' ? 'Checking…' : latest ? 'Check again' : 'Check my site'}</Button>{note && <span role="status" className="text-sm text-slate-700">{note}</span>}</div>
       </section>
 

@@ -24,7 +24,7 @@ import { Categories, ScoreCard } from '@/components/dashboard/OverviewParts.tsx'
 import { latestCheck, checkView } from '@/lib/flows/auto.ts';
 import { projectChanges, journeySummary, scanStates } from '@/lib/project-results.ts';
 import { isVerified, originOf } from '@/lib/security/ownership.ts';
-import { latestRuns } from '@/lib/security/service.ts';
+import { detailAllowed, latestRuns } from '@/lib/security/service.ts';
 import { verdict } from '@/packages/security-exposure/index.ts';
 
 export const dynamic = 'force-dynamic';
@@ -88,12 +88,13 @@ export default async function ProjectOverview({ params }: { params: Promise<{ or
   const [readiness, changes, journeys, states, autoRow] = await Promise.all([loadReadiness(p, org, plan), s.latest ? projectChanges(s.latest.id) : null, journeySummary(p.id), scanStates(p.id), latestCheck(p.id)]);
   const auto = autoRow ? await checkView(autoRow) : null;   // the journey check of the latest scan, found and replayed on its own
   let security: { state: string; action: string; tone: string; clear?: boolean } | null = null;
-  if (hasFeature(plan, 'exposure_checks')) {
-    const [verified, runs] = await Promise.all([isVerified(p.organizationId, originOf(p.liveUrl)), latestRuns(p.id, 1)]);
-    const v = runs[0] ? verdict(runs[0].results) : null;
-    security = !v ? { state: 'Not checked', action: verified ? 'Run checks' : 'Verify ownership', tone: 'bg-[#ece6ff] text-[#35197a]' }
+  {   // every plan: the passive check. Only a paid plan can confirm ownership.
+    const paid = hasFeature(plan, 'exposure_checks');
+    const [verified, runs] = await Promise.all([paid ? isVerified(p.organizationId, originOf(p.liveUrl)) : false, latestRuns(p.id, 1, await detailAllowed(p.id))]);
+    const v = runs[0] ? verdict(runs[0].results, { ownershipChecks: paid }) : null;
+    security = !v ? { state: 'Not checked', action: !paid || verified ? 'Run checks' : 'Verify ownership', tone: 'bg-[#ece6ff] text-[#35197a]' }
       : v.level === 'ok' ? { state: 'No problems found', action: 'View', tone: 'bg-[#e8f7c9] text-[#33510a]', clear: true }
-      : v.level === 'partial' ? { state: 'Partly checked', action: verified ? 'View' : 'Verify ownership', tone: 'bg-[#ffecc7] text-[#6b3b00]' }
+      : v.level === 'partial' ? { state: 'Partly checked', action: !paid || verified ? 'View' : 'Verify ownership', tone: 'bg-[#ffecc7] text-[#6b3b00]' }
       : { state: 'Problems found', action: 'View', tone: 'bg-[#fde0e0] text-[#8a1c14]' };
   }
   const url = p.liveUrl || p.stagingUrl;

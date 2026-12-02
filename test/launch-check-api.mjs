@@ -36,6 +36,8 @@ check('before proof: not verified, a token and tag are offered, no runs yet', g0
 const r1 = await call(agency.rq, 'POST', API, {}); const run1 = r1.body?.run;
 check('run 1 (unverified): secrets flagged, the three extra checks are not run', r1.status === 200 && byId(run1, 'SEC-011').status === 'flag' && ['SEC-012', 'SEC-013', 'SEC-014'].every((i) => byId(run1, i).status === 'unverified') && run1.active === false);
 check('run 1: verdict says don’t launch', r1.body?.verdict?.level === 'stop');
+{ const lim = (r) => r.evidence.length > 0 && r.evidence.every((e) => /^\d+ × [^:]+$/.test(e) && !/ \(in /.test(e)); const gr = await call(agency.rq, 'GET', API);
+  check('run 1 (site not proved yet): SEC-011 lists only what was found and how many, in the run and in the stored copy read back: no place, no preview', lim(byId(run1, 'SEC-011')) && lim(byId(gr.body.runs[0], 'SEC-011')), JSON.stringify(byId(run1, 'SEC-011').evidence)); }
 check('no whole secret or database row value appears anywhere in the response', ![STRIPE, SERVICE, OPEN_ROW.email, 'FIXTURE_ROW_VALUE'].some((s) => r1.text.includes(s)));
 check('an immediate second run is refused (429)', (await call(agency.rq, 'POST', API, {})).status === 429);
 const own0 = await call(agency.rq, 'POST', API + '/ownership', {});
@@ -53,6 +55,7 @@ const r2 = await call(agency.rq, 'POST', API, {}); const run2 = r2.body?.run;
 check('run 2 (verified): all four checks flagged', r2.status === 200 && run2.active === true && run2.results.every((x) => x.status === 'flag'), run2?.results.map((x) => `${x.id}:${x.status}`).join(' '));
 const ch2 = Object.fromEntries((r2.body?.changes ?? []).map((c) => [c.id, c.outcome]));
 check('run 2 vs run 1: the secrets are still open, the three extra checks are “newly found” (not “newly broken”)', ch2['SEC-011'] === 'still_open' && ['SEC-012', 'SEC-013', 'SEC-014'].every((i) => ch2[i] === 'newly_found'), JSON.stringify(ch2));
+check('run 2 (site proved, paid plan): the place and masked preview of each key are shown', byId(run2, 'SEC-011').evidence.length > 0 && byId(run2, 'SEC-011').evidence.every((e) => / \(in /.test(e)), JSON.stringify(byId(run2, 'SEC-011').evidence));
 check('run 2: no secret, file content or row value in the response', ![STRIPE, SERVICE, OPEN_ROW.email, 'FIXTURE_ROW_VALUE', 'postgres://'].some((s) => r2.text.includes(s)));
 
 // ---- the page, with real problems ----

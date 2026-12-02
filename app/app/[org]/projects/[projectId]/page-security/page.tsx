@@ -11,7 +11,7 @@ import { buildView, type Item } from '@/lib/review-view.ts';
 import { LEVELS } from '@/lib/levels.ts';
 import { pageLabel } from '@/lib/overview.ts';
 import { isVerified, metaTag, originOf, ownershipToken } from '@/lib/security/ownership.ts';
-import { latestRuns } from '@/lib/security/service.ts';
+import { detailAllowed, latestRuns } from '@/lib/security/service.ts';
 import { verdict } from '@/packages/security-exposure/index.ts';
 import { ProjectHead, projectMain } from '@/components/dashboard/ProjectHead.tsx';
 import { LaunchCheckPanel } from '@/components/dashboard/LaunchCheckPanel.tsx';
@@ -41,7 +41,7 @@ export default async function PageSecurity({ params }: { params: Promise<{ org: 
   const items = view ? [...(view.primary ? [view.primary] : []), ...view.others].filter((i) => i.level !== 'review') : []; const review = view ? [...(view.primary ? [view.primary] : []), ...view.others].filter((i) => i.level === 'review') : [];
   const groups = [...GROUPS.map(([g]) => g), 'Other'].map((g) => [g, items.filter((i) => groupOf(i) === g)] as const).filter(([, l]) => l.length);
   const plan = await planForProject(projectId); const exposure = hasFeature(plan, 'exposure_checks');   // the one entitlement policy
-  const origin = originOf(p.liveUrl); const verified = exposure ? await isVerified(pa.project.organizationId, origin) : false; const token = exposure && origin ? ownershipToken(pa.project.organizationId, origin) : null; const runs = exposure ? await latestRuns(projectId, 2) : [];
+  const origin = originOf(p.liveUrl); const verified = exposure ? await isVerified(pa.project.organizationId, origin) : false; const token = exposure && origin ? ownershipToken(pa.project.organizationId, origin) : null; const runs = await latestRuns(projectId, 2, await detailAllowed(projectId));   // every plan reads the passive result
   const href = (it: Item) => (latest ? `/scans/${latest.id}${it.issueId ? `?issue=${it.issueId}` : ''}` : base);
   const analyzers = view?.scope?.analyzers ?? [];
 
@@ -85,20 +85,21 @@ export default async function PageSecurity({ params }: { params: Promise<{ org: 
 
       {latest && s.byPillar && s.byFix && s.bySeverity && <AccessibilityBreakdown base={base} byPillar={s.byPillar} byFix={s.byFix} bySeverity={s.bySeverity} />}
 
-      {exposure ? (
+      {(
       <Panel aria-labelledby="sec-h" id="security" className="mt-4 scroll-mt-4 p-5 sm:p-7" data-testid="security-section">
         <h2 id="sec-h" className={h2}>Security</h2>
-        <p className="mt-1 text-sm text-pine-600">{runs[0] ? verdict(runs[0].results).headline : 'Not checked yet.'} Looks for leaked keys, public private files and open customer data.</p>
-        <details className="mt-2"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-ink underline underline-offset-4">{verified ? 'Run or view the checks' : 'Verify ownership and run the checks'}</summary>
-        <LaunchCheckPanel projectId={projectId} liveUrl={p.liveUrl} verified={verified} token={token} origin={origin} tag={token ? metaTag(token) : null} canVerify={canManage(pa.role)}
-          initial={runs[0] ? { at: runs[0].at, active: runs[0].active, results: runs[0].results, verdict: verdict(runs[0].results) } : null} />
+        <p className="mt-1 text-sm text-pine-600">{runs[0] ? verdict(runs[0].results, { ownershipChecks: exposure }).headline : 'Not checked yet.'} Looks for leaked keys, public private files and open customer data.</p>
+        <details className="mt-2"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-ink underline underline-offset-4">{!exposure ? 'Run or view the check' : verified ? 'Run or view the checks' : 'Verify ownership and run the checks'}</summary>
+        <LaunchCheckPanel projectId={projectId} liveUrl={p.liveUrl} verified={verified} token={token} origin={origin} tag={token ? metaTag(token) : null} canVerify={exposure && canManage(pa.role)} ownershipChecks={exposure}
+          initial={runs[0] ? { at: runs[0].at, active: runs[0].active, results: runs[0].results, verdict: verdict(runs[0].results, { ownershipChecks: exposure }) } : null} />
         </details>
       </Panel>
-      ) : (
+      )}
+      {!exposure && (
         <Panel aria-labelledby="out-h" className="mt-6 p-5 sm:p-7" data-testid="outside-plan">
           <h2 id="out-h" className={h2}>Outside your plan</h2>
-          <p className="mt-1 max-w-2xl text-sm text-pine-600">The Free plan reviews the page across every category. These are part of Creator and Agency, and were not run on this scan. Paid plans are on the waitlist while billing is being set up.</p>
-          <ul className="mt-3 space-y-1 text-[15px] text-pine-700">{['Launch check: leaked keys, public files, open tables', 'Journeys and preview-vs-published comparisons', 'AI-assisted review'].map((x) => <li key={x} data-testid="outside-item">{x}</li>)}</ul>
+          <p className="mt-1 max-w-2xl text-sm text-pine-600">The Free plan reviews the page across every category and runs the leaked-key check in your page’s code. These are part of Creator and Agency, and were not run. Paid plans are on the waitlist while billing is being set up.</p>
+          <ul className="mt-3 space-y-1 text-[15px] text-pine-700">{['Ownership checks: private files, source code and open tables (they also need you to show the site is yours)', 'Journeys and preview-vs-published comparisons', 'AI-assisted review'].map((x) => <li key={x} data-testid="outside-item">{x}</li>)}</ul>
         </Panel>
       )}
     </main>
