@@ -10,6 +10,7 @@ import { builderChoices } from '@/lib/builders.ts';
 import { ReviewPage } from '@/components/report/ReviewPage.tsx';
 import { ReportView } from '@/components/report/ReportView.tsx';
 import { LaunchChecks } from '@/components/report/LaunchChecks.tsx';
+import { SecurityPanel } from '@/components/report/SecurityPanel.tsx';
 import { ScanProgress } from '@/components/ScanProgress.tsx';
 import { currentUser } from '@/lib/auth.ts';
 import { canViewScan } from '@/lib/access.ts';
@@ -68,6 +69,7 @@ export default async function ScanPage({ params, searchParams }: { params: Promi
           {report.launch && <div className="-mx-5 mt-4 sm:-mx-10 [&>section]:pb-0"><LaunchChecks launch={report.launch} /></div>}
         </>
       ) : undefined} />
+      <SecurityPanel scanId={id} />
       {deletable && <DeleteScan id={id} anonymous={!scan.createdBy && !scan.projectId} />}
     </Scope></ScanScope>
   );
