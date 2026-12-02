@@ -37,6 +37,8 @@ export const IGNORED_PATH_PREFIXES: readonly string[] = [
 export const IGNORED_HOST_PATHS: readonly { host: string; prefix: string }[] = [
   { host: 'youtube.com', prefix: '/youtubei/v1/log_event' },            // YouTube embed playback telemetry
   { host: 'youtube-nocookie.com', prefix: '/youtubei/v1/log_event' },   // the same, from the privacy-enhanced embed
+  { host: 'www.google.com', prefix: '/ccm/collect' },                   // Google Ads / consent-mode measurement. Only on www.google.com, and not the rest of it: search, sign-in and reCAPTCHA are served from there too
+  { host: 'www.google.com', prefix: '/rmkt/collect' },                  // Google Ads remarketing measurement (followed by an account id)
 ];
 
 /** Could refusing this request have changed what the visitor saw? Beacons, images and the like never; data requests and navigations, unless the receiver is listed above. */
