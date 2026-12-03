@@ -22,6 +22,9 @@ Only the well-known prefix is kept. Never any character after it. Public-by-desi
 **A recognisable prefix alone does not make a value a leak.** The Launch check reports a leak only for real secrets (service keys, `sk_`, `sb_secret_`, private keys...),
 never for a Supabase `anon` key or a Google `AIza` key, even though both are hidden in stored evidence.
 
+Since Build 1 the wider list in `packages/passive-checks/patterns.ts` is hidden too: `rk_test_••••`, `github_pat_••••`, `ASIA••••`, and a connection string with a password (`postgres://••••@••••/db`).
+A merely random-looking value beside a secret-like name is **not** changed here, so hashes and ids stay readable (only the passive checks' own output hides it, in `packages/passive-checks/mask.ts`, and never reports it). If the scan output cannot be masked and checked, the scan fails and stores nothing.
+
 ## Classify first, then mask
 
 Findings are computed on the real page, then values are replaced in place, so a finding and its location (selector, file, field) survive and only the value is gone.
@@ -40,13 +43,13 @@ A scan that hid values says so in its notes ("5 values that look like secrets we
 ## Screenshots
 
 Just before each screenshot (desktop, phone, the 320px pass, and the early phone screenshot) the scanner hides **visible** secret text: text nodes, input values and placeholders,
-CSS generated content (`::before`, `::after`), open shadow roots and same-origin frames. It checks that nothing secret-shaped is left, takes the image, and puts the page back, so
+CSS generated content (`::before`, `::after`), open shadow roots, and frames of the same or another origin (Build 1; other-origin frames and CSS text inside shadow roots were pictured unmasked before). It checks that nothing secret-shaped is left, takes the image, and puts the page back, so
 measurements and findings still use the real page. **If a secret was detected and could not be hidden, no image of the page is kept:** a plain notice is stored in its place
 (the same image for every page) and the scan says so. The early screenshot is simply not produced.
 
 ## What redaction does not cover
 
-- **Pixels.** A secret drawn inside an image, a canvas, a video or a PDF, or in a cross-origin frame, closed shadow root or browser plug-in, cannot be detected or hidden.
+- **Pixels.** A secret drawn inside an image, a canvas, a video or a PDF, or in a closed shadow root or browser plug-in, cannot be detected or hidden. A picture is withheld only when a secret was detected and could not be rewritten.
 - **A page that fights back.** A page that rewrites the browser's own string functions before the check can make the in-page check lie. (A page that only blocks text changes is caught: the image is omitted.)
 - **Formats we do not know.** Detection is by pattern. A secret in a format not in the table is not recognised.
 - **Screenshots and rows stored before this change.** Old text rows are masked on read but stay raw in the database until they are scrubbed (no scrub script exists). Old screenshots are not changed.

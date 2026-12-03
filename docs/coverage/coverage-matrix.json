@@ -337,6 +337,9 @@
     "launch-report.mjs",
     "network-guard.mjs",
     "not-run-reasons.mjs",
+    "passive-checks-ac.mjs",
+    "passive-checks-de.mjs",
+    "passive-checks-fg.mjs",
     "phone-product.mjs",
     "phone-widths.mjs",
     "plan-policy.mjs",
@@ -808,6 +811,9 @@
     "launch-report.mjs",
     "network-guard.mjs",
     "not-run-reasons.mjs",
+    "passive-checks-ac.mjs",
+    "passive-checks-de.mjs",
+    "passive-checks-fg.mjs",
     "phone-product.mjs",
     "phone-widths.mjs",
     "plan-policy.mjs",
@@ -2209,6 +2215,7 @@
     "SEC-003"
    ],
    "tests": [
+    "auto-security.mjs",
     "tracks.mjs"
    ],
    "fixture": "fixture-proven (test/tracks.mjs)",
