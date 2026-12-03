@@ -309,6 +309,7 @@
    "tests": [
     "ai-review-server.mjs",
     "auto-journey.mjs",
+    "auto-security.mjs",
     "avara-catalog.mjs",
     "avara.mjs",
     "batch-runner.mjs",
@@ -779,6 +780,7 @@
    "tests": [
     "ai-review-server.mjs",
     "auto-journey.mjs",
+    "auto-security.mjs",
     "avara-catalog.mjs",
     "avara.mjs",
     "batch-runner.mjs",
@@ -2163,6 +2165,7 @@
     "SEC-001"
    ],
    "tests": [
+    "auto-security.mjs",
     "skill-rules.mjs",
     "tracks.mjs"
    ],
@@ -2248,6 +2251,7 @@
     "SEC-005"
    ],
    "tests": [
+    "auto-security.mjs",
     "tracks.mjs"
    ],
    "fixture": "fixture-proven (test/tracks.mjs)",
@@ -2351,6 +2355,7 @@
     "SEC-010"
    ],
    "tests": [
+    "auto-security.mjs",
     "tracks.mjs"
    ],
    "fixture": "fixture-proven (test/tracks.mjs)",
