@@ -61,4 +61,10 @@ const by = (r, id) => r.find((x) => x.id === id);
   ok(by(limitDetail(await auditSite(`http://127.0.0.1:${PC}/`, opts(PC, false)), false), 'SEC-011').status === 'pass', 'limited: a pass stays a pass');
   ok(JSON.stringify(full) !== all && JSON.stringify(full).includes(' (in '), 'the unlimited result is untouched by limiting a copy'); }
 
+{ const R = (id, evidence) => ({ id, title: id, status: 'flag', severity: 'critical', active: false, plain: '', fix: 'x', evidence });
+  const lim = limitDetail([R('SEC-015', ['OpenAI API key: sk-••• in the HTML of /', 'OpenAI API key: sk-••• in a script inside /', 'GitHub token: ghp_••• in the source map /app.js.map']), R('SEC-016', ['The browser sends an Anthropic API key: sk-ant-••• in the x-api-key header of a GET request']), R('SEC-020', ['The certificate expires in 5 day(s)'])], false);
+  ok(JSON.stringify(lim[0].evidence) === JSON.stringify(['2 × OpenAI API key', '1 × GitHub token']), `limited: SEC-015 lists a type and a count (got ${JSON.stringify(lim[0].evidence)})`);
+  ok(/^1 × The browser sends an Anthropic API key$/.test(lim[1].evidence[0]) && !/sk-ant|header|GET/.test(lim[1].evidence.join()), 'limited: SEC-016 lists a type and a count, no header, no preview');
+  ok(lim[2].evidence[0] === 'The certificate expires in 5 day(s)', 'limited: SEC-020 names no key or data and passes through'); }
+
 leaky.close(); clean.close(); console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

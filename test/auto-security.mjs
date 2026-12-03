@@ -1,8 +1,8 @@
 // The automatic passive security check, through the real app: it starts by itself when a link is pasted, on every plan, anonymous included, and reads with GET only.
-// Needs an app server on a copy of the seeded database, started by the runner (npm run test:all -- --only auto-security) with ALLOW_PRIVATE_HOSTS=127.0.0.1:4336,127.0.0.1:4337,localhost:4336.
+// Needs an app server on a copy of the seeded database, started by the runner (npm run test:all -- --only auto-security) with ALLOW_PRIVATE_HOSTS=127.0.0.1:4336,127.0.0.1:4337,localhost:4336,127.0.0.1:4338.
 // Run by hand: node test/auto-security.mjs http://127.0.0.1:3390
-import { chromium } from 'playwright'; import fs from 'node:fs'; import http from 'node:http';
-const LEAKY = 4336, DOWN = 4337; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${LEAKY},127.0.0.1:${DOWN},localhost:${LEAKY}`;
+import { chromium } from 'playwright'; import fs from 'node:fs'; import http from 'node:http'; import crypto from 'node:crypto';
+const LEAKY = 4336, DOWN = 4337, PS = 4338; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${LEAKY},127.0.0.1:${DOWN},localhost:${LEAKY},127.0.0.1:${PS}`;
 const { createLeakyApp, STRIPE, SERVICE, OPEN_ROW } = await import('../fixture/apps/leaky-app.mjs');
 const base = process.argv[2] || 'http://127.0.0.1:3390'; const FIX = `http://127.0.0.1:${LEAKY}/`;
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
@@ -11,6 +11,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fx = createLeakyApp({ leaky: true }); const seen = [];
 const front = http.createServer((q, r) => { seen.push({ method: q.method, path: q.url }); fx.emit('request', q, r); }); await new Promise((r) => front.listen(LEAKY, '127.0.0.1', r));
 const down = http.createServer((q, r) => { r.writeHead(500); r.end('down'); }); await new Promise((r) => down.listen(DOWN, '127.0.0.1', r));
+// a site with one key in each place the library reads: a script (also read by SEC-011), a source map the page advertises, and a header the page's own code sends at run time. Every value is made up here, at run time.
+const { createPassiveSite } = await import('../fixture/apps/passive-site.mjs'); const hex = (n) => crypto.randomBytes(n).toString('hex');
+const K = { stripe: ['sk', 'live', hex(12)].join('_'), openai: 'sk-proj-' + hex(24), github: 'ghp_' + hex(20), ant: ['sk-ant-', hex(16), hex(16)].join('') };
+const ps = createPassiveSite({ js: `const pay = "${K.stripe}"; const ai = "${K.openai}"; fetch('/api/ping', { headers: { authorization: 'Bearer ${K.openai}' } }).catch(() => {}); fetch('/api/two', { headers: { 'x-api-key': ['sk-ant-', '${K.ant.slice(7, 39)}', '${K.ant.slice(39)}'].join('') } }).catch(() => {});`, mapContent: `export const t = "${K.github}";` });
+await new Promise((r) => ps.listen(PS, '127.0.0.1', r));
 const b = await chromium.launch({ channel: 'chrome' });
 async function signIn(file) { const t = fs.readFileSync(file, 'utf8'); const ctx = await b.newContext(); const p = await ctx.newPage(); await p.goto(base + '/login'); await p.fill('input[type=email]', t.match(/Email: (\S+)/)[1]); await p.fill('input[type=password]', t.match(/Password: (\S+)/)[1]); await p.locator('input[type=password]').evaluate((e) => e.form.requestSubmit()); await p.waitForURL('**/app**', { timeout: 30000 }); return { ctx, page: p, rq: ctx.request }; }
 const call = async (rq, method, path, data) => { const r = await rq.fetch(base + path, { method, headers: { origin: base, 'content-type': 'application/json' }, ...(data !== undefined ? { data } : {}) }); const text = await r.text(); let body = null; try { body = JSON.parse(text); } catch { /* not json */ } return { status: r.status(), body, text }; };
@@ -71,6 +76,24 @@ check('Free and Agency responses carry no key, preview or location either', ![F.
   check('anonymous and Free get the same state for each of SEC-001 to SEC-011 on the same page', ten.concat('SEC-011').every((id) => get(A.view, id)?.state === get(F.view, id)?.state), ten.concat('SEC-011').filter((id) => get(A.view, id)?.state !== get(F.view, id)?.state).join());
   check('SEC-011 agrees with the verdict: found, so the verdict is "Exposure found" and no other row repeats the same key', get(A.view, 'SEC-011')?.state === 'exposure' && A.view.verdict.label === 'Exposure found' && !ten.some((id) => /× .*(key|token)/i.test((get(A.view, id)?.evidence ?? []).join()))); }
 
+// ---- D2: SEC-015, SEC-016 and SEC-020 run on every plan, count one key once, and ask for nothing beyond the page, its scripts and the maps it advertises ----
+{ const idS = await start(anon, `http://127.0.0.1:${PS}/`); const S = await settle(anon, idS); const idSF = await start(free.rq, `http://127.0.0.1:${PS}/`); const SF = await settle(free.rq, idSF);
+  const kinds = (v, id) => (get(v, id)?.evidence ?? []).join(' | ');
+  check('D2: SEC-015, SEC-016 and SEC-020 appear once each, in the same list as SEC-001 to SEC-011', ['SEC-011', 'SEC-015', 'SEC-016', 'SEC-020'].every((id) => S.view?.checks.filter((c) => c.id === id).length === 1), S.view?.checks.map((c) => c.id).join());
+  check('D2: SEC-011 keeps the keys it already found (the Stripe key and the OpenAI key), once each', get(S.view, 'SEC-011')?.state === 'exposure' && /1 × Stripe live secret key/.test(kinds(S.view, 'SEC-011')) && /1 × OpenAI API key/.test(kinds(S.view, 'SEC-011')), kinds(S.view, 'SEC-011'));
+  check('D2: SEC-015 adds only what SEC-011 did not have: the GitHub token inside the source map. The Stripe and OpenAI keys are not listed again', get(S.view, 'SEC-015')?.state === 'exposure' && /^1 × GitHub token$/.test(kinds(S.view, 'SEC-015')), kinds(S.view, 'SEC-015'));
+  check('D2: SEC-016 lists only the key that was sent and is not readable anywhere else (the OpenAI key is already counted under SEC-011)', get(S.view, 'SEC-016')?.state === 'exposure' && /1 × .*Anthropic API key/.test(kinds(S.view, 'SEC-016')) && !/OpenAI/.test(kinds(S.view, 'SEC-016')), kinds(S.view, 'SEC-016'));
+  check('D2: four distinct keys are four findings in all, and no key appears twice in the list', ['SEC-011', 'SEC-015', 'SEC-016'].flatMap((id) => get(S.view, id).evidence.map((e) => Number(e.split(' ')[0]))).reduce((n, x) => n + x, 0) === 4);
+  check('D2: SEC-020 on a plain-HTTP test site is "could not check", never a pass', get(S.view, 'SEC-020')?.state === 'could_not_check' && get(S.view, 'SEC-020').label === 'not_checked', get(S.view, 'SEC-020')?.plain);
+  check('D2: the verdict is "Exposure found", and the three new rows have a fix and use no forbidden word', S.view?.verdict?.label === 'Exposure found' && ['SEC-015', 'SEC-016'].every((id) => get(S.view, id).fix && get(S.view, id).yourself) && !WORDS.test(JSON.stringify(['SEC-015', 'SEC-016', 'SEC-020'].map((id) => get(S.view, id)))));
+  check('D2: no whole key, no masked preview and no file location anywhere in the response', ![K.stripe, K.openai, K.github, K.ant].some((k) => S.text.includes(k)) && !/\(in /.test(S.text) && !/sk-proj-|ghp_|sk-ant-/.test(S.text.replace(/Anthropic|OpenAI/g, '')), [K.stripe, K.openai, K.github, K.ant].filter((k) => S.text.includes(k)).length + ' raw');
+  check('D2: Free sees the same keys, in the same states, as anonymous', ['SEC-011', 'SEC-015', 'SEC-016', 'SEC-020'].every((id) => get(S.view, id)?.state === get(SF.view, id)?.state && kinds(S.view, id) === kinds(SF.view, id)), ['SEC-011', 'SEC-015', 'SEC-016', 'SEC-020'].map((id) => `${id}:${get(SF.view, id)?.state}`).join(' '));
+  const sent = ps.seen.map((x) => x.method + ' ' + x.path);
+  check('D2: through the whole scan only reads reached the site, and nothing asked for an admin, debug, sign-in or sign-up page or /.env', ps.seen.every((x) => ['GET', 'HEAD', 'OPTIONS'].includes(x.method)) && !ps.seen.some((x) => /\/admin|\/debug|\/swagger|\/\.env|\/\.git|\/login/.test(x.path)), [...new Set(sent)].join(', '));
+  // the library's own read, measured on its own: the page, its script, the map the page advertises and what the page requests itself, and nothing else
+  const { observeSite } = await import('../scanner/observe.ts'); const m0 = ps.seen.length; await observeSite(`http://127.0.0.1:${PS}/`, { maxPages: 1, routes: false }); const own = [...new Set(ps.seen.slice(m0).map((x) => `${x.method} ${x.path}`))].sort();
+  check('D2: the library read asks for exactly the page, its script, the advertised map and the page’s own requests: no robots.txt, sitemap, admin or debug address, sign-in page or /.env', JSON.stringify(own) === JSON.stringify(['GET /', 'GET /api/ping', 'GET /api/two', 'GET /app.js', 'GET /app.js.map']), own.join(', ')); }
+
 // ---- 4. once the site is proved on a paid plan: the place and masked preview appear, and the ownership checks run by themselves ----
 const g0 = await call(agency.rq, 'GET', API); fx.state.token = g0.body.token;
 const own = await call(agency.rq, 'POST', API + '/ownership', {}); check('(setup) the site is proved by the line on the page', own.body?.verified === true);
@@ -109,5 +132,5 @@ check('a site that cannot be read: SEC-012 to SEC-014 are still "Not checked", a
 const bad = await call(anon, 'POST', '/api/scans', { url: 'http://169.254.169.254/' });
 check('a private or metadata address is refused at scan creation, so no security check starts for it', bad.status === 422, String(bad.status));
 
-await b.close(); front.close(); down.close();
+await b.close(); front.close(); down.close(); ps.close();
 const failed = results.filter((x) => !x).length; console.log(`\n${results.length - failed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
