@@ -23,9 +23,26 @@ Results are stored masked. After masking the result is checked again (`redactTex
 What a viewer reads is decided when it is read (`securityView`, `GET /api/scans/[id]/security`): anonymous, Free, and a paid site that is not proved see what was found and how many ("1 × Stripe live secret key").
 Where a key is, and its masked preview, appear only on a plan that includes the ownership checks, once the site is proved. Access is the scan's own: a project member, the person who ran it, or the browser that started an anonymous scan.
 
+## Library checks run by a scan (SEC-015, SEC-016, SEC-020)
+Three checks of the Build 1 library (`packages/passive-checks`) run in the same automatic check, on every plan. The rest of the library (SEC-017 to SEC-019, SEC-021 to SEC-042) waits until after launch and is not run.
+- **How:** `scanner/observe.ts` opens a guarded browser on the home page only (`maxPages: 1`, `routes: false`): the page, its scripts, the source maps the page itself advertises, and the requests the page makes. It reads no `robots.txt`, no sitemap, no admin or debug address, no sign-in page, and never `/.env` or `/.git`. It also makes one plain `http://` request to see whether it redirects, and one TLS handshake to read the certificate (no page is requested over it). Same guard, same address check, WebRTC off, hardened close as every other browser (`test/network-guard.mjs`).
+- **SEC-015** secret keys readable in pages, scripts and advertised source maps. **SEC-016** paid-API keys sent from the browser (an inferred "calls the API directly" finding never makes the verdict "Exposure found"). **SEC-020** HTTPS redirect and certificate; on a site that is not served over HTTPS it says "Could not check", never a pass.
+- **One key, one finding.** SEC-011 keeps every key it already reports. SEC-015 and SEC-016 drop any key already reported by an earlier check, matched by the raw value in memory only (`secretValues`), so no key is listed twice in the list, the verdict or the counts.
+- **Fixes** are text only (`lib/security/passive-fixes.ts`): rotate first, then move the secret server-side. Detail follows the same rule as SEC-011: type and count for anonymous, Free and unproved sites; the place and masked preview only on a paid, proved site. SEC-020 names no key and is shown in full to everyone.
+- **Cost, measured on one real public site (www.bazzly.ai):** the library read took about 6 s in the background and saw 80 browser requests: 70 GET or HEAD, and 9 POSTs that the guard refused (they never left). 48 went to the site and 32 to third parties it loads (video, analytics). It is a second view of the page, on top of the scan's own and SEC-011's read. It never delays the report.
+- **Kill switch:** `AUTO_SECURITY_OBSERVE=off` stops this read everywhere; the three rows then say they were switched off.
+
+## Proving a kill switch works (needs a restart)
+Neither switch can be flipped while the app runs, so prove each one by hand:
+1. Start the app with the switch set, for example `AUTO_SECURITY_ACTIVE=off node node_modules/next/dist/bin/next start -p 3100` (or `AUTO_SECURITY_OBSERVE=off`).
+2. Use a project whose site is proved (for the first switch) and a page you control that logs every request. Scan it.
+3. `AUTO_SECURITY_ACTIVE=off`: the Security panel shows SEC-012 to SEC-014 as "Not checked" with "These checks are switched off for now", and your log shows no request to `/.env`, `/.git/config` or a source map.
+   `AUTO_SECURITY_OBSERVE=off`: SEC-015, SEC-016 and SEC-020 show "could not check: switched off", and your log shows no second page load, no `http://` probe and no source-map request beyond the scan's own.
+4. Restart without the switch, scan again, and confirm the rows run. If either step 3 check fails, treat the switch as broken.
+
 ## Verdicts
 Only three: **Exposure found**, **No exposure found in checks run**, **Could not check**. Never "secure", "safe", "compliant" or "protected".
-"Exposure found" comes from SEC-011 and from the transport checks (SEC-001, SEC-007, SEC-010). The other checks (hardening headers and similar) are suggestions and never make the verdict "Exposure found".
+"Exposure found" comes from SEC-011, SEC-015 and SEC-016 (an observed key), from SEC-020 when a redirect or certificate problem is observed at medium severity or above, and from the transport checks (SEC-001, SEC-007, SEC-010). The other checks (hardening headers and similar) are suggestions and never make the verdict "Exposure found".
 Any failure (site down, timeout, masking) is "Could not check", never a clean result. Every report lists what was not checked, and ends with: "Automated checks find a share of issues. This is not a security audit,
 not a PCI assessment, and not legal advice."
 
