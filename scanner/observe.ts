@@ -7,7 +7,7 @@ import net from 'node:net';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { checkUrl, isBlockedIp } from '../lib/net/guard.ts';
 import { startEgressProxy } from './egress-proxy.ts';
-import { createGuard, guardContext } from './network-guard.ts';
+import { BROWSER_ARGS, createGuard, guardContext } from './network-guard.ts';
 import { guardedGet } from '../packages/security-exposure/index.ts';
 import type { Observation, PageSeen, Route, Form } from '../packages/passive-checks/observation.ts';
 
@@ -50,9 +50,10 @@ async function certificateOf(origin: string): Promise<Observation['certificate']
   } catch { return { checked: false, valid: null, expiresInDays: null, why: 'The address could not be resolved.' }; }
 }
 
-export async function observeSite(url: string, o: { maxPages?: number } = {}): Promise<Observation> {
+/** `routes: false` reads no robots.txt, sitemap or debug/admin address: for a caller that runs no check that uses them, so those requests are never made. */
+export async function observeSite(url: string, o: { maxPages?: number; routes?: boolean } = {}): Promise<Observation> {
   await checkUrl(url);
-  const proxy = await startEgressProxy(); const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions'] });
+  const proxy = await startEgressProxy(); const browser = await chromium.launch({ channel: process.env.SUGAM_CHROME_CHANNEL ?? 'chrome', headless: true, args: ['--proxy-bypass-list=<-loopback>', '--disable-extensions', ...BROWSER_ARGS] });
   const obs: Observation = { url, finalUrl: url, origin: new URL(url).origin, pages: [], requests: [], responses: [], scripts: [], cookies: [], sourceMaps: [], routes: [], robots: { status: null }, sitemap: { status: null },
     httpRedirect: { checked: false, toHttps: null }, certificate: { checked: false, valid: null, expiresInDays: null }, limits: [] };
   const advertised = new Set<string>(); const pending: Promise<unknown>[] = [];
@@ -99,16 +100,17 @@ export async function observeSite(url: string, o: { maxPages?: number } = {}): P
     if (proxy.stats.blocked.length) obs.limits.push('Some addresses on private networks were not opened.');
 
     // ---- plain reads any visitor could make ----
-    const robots = await guardedGet(`${obs.origin}/robots.txt`); obs.robots.status = robots?.status ?? null;
-    const sitemap = await guardedGet(`${obs.origin}/sitemap.xml`); obs.sitemap.status = sitemap?.status ?? null;
+    const readRoutes = o.routes !== false;
+    const robots = readRoutes ? await guardedGet(`${obs.origin}/robots.txt`) : null; obs.robots.status = robots?.status ?? null;
+    const sitemap = readRoutes ? await guardedGet(`${obs.origin}/sitemap.xml`) : null; obs.sitemap.status = sitemap?.status ?? null;
     const isXml = sitemap && sitemap.status === 200 && /<(urlset|sitemapindex)\b/i.test(sitemap.body);
     const found: { url: string; foundIn: Route['foundIn'] }[] = [];
     const consider = (raw: string, foundIn: Route['foundIn']) => { try { const u = new URL(raw, obs.origin); if (u.origin === obs.origin && DEBUG_ROUTE.test(u.pathname) && !STATE_CHANGING.test(u.pathname) && !u.pathname.includes('*') && !found.some((f) => f.url === u.origin + u.pathname)) found.push({ url: u.origin + u.pathname, foundIn }); } catch { /* not an address */ } };
     for (const p of obs.pages) for (const l of p.links) consider(l, 'link');
     if (robots?.status === 200 && !/html/i.test(robots.type)) for (const m of robots.body.matchAll(/^\s*(?:dis)?allow\s*:\s*(\/\S*)/gim)) consider(m[1], 'robots');
     if (isXml) for (const m of sitemap!.body.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) consider(m[1], 'sitemap');
-    for (const f of found.slice(0, OBSERVE_LIMITS.routes)) { const r = await guardedGet(f.url); if (r) obs.routes.push({ ...f, status: r.status, type: r.type, body: r.body.slice(0, 200_000) }); }
-    if (found.length > OBSERVE_LIMITS.routes) obs.limits.push(`Only the first ${OBSERVE_LIMITS.routes} debug or admin addresses were opened.`);
+    for (const f of readRoutes ? found.slice(0, OBSERVE_LIMITS.routes) : []) { const r = await guardedGet(f.url); if (r) obs.routes.push({ ...f, status: r.status, type: r.type, body: r.body.slice(0, 200_000) }); }
+    if (readRoutes && found.length > OBSERVE_LIMITS.routes) obs.limits.push(`Only the first ${OBSERVE_LIMITS.routes} debug or admin addresses were opened.`);
     for (const m of [...advertised].filter((u) => !third(u)).slice(0, OBSERVE_LIMITS.maps)) {
       const r = await guardedGet(m); if (!r || r.status !== 200) continue;
       let hasContent = false; try { const j = JSON.parse(r.body); hasContent = Array.isArray(j.sources) && Array.isArray(j.sourcesContent) && j.sourcesContent.some((x: unknown) => typeof x === 'string' && x.length > 0); } catch { continue; }

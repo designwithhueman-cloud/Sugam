@@ -6,7 +6,14 @@
 import crypto from 'node:crypto';
 import { and, asc, eq, lt } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.ts';
-import { auditSite, limitDetail, type ExposureResult } from '../../packages/security-exposure/index.ts';
+import { auditSite, limitDetail, secretValues, type ExposureResult } from '../../packages/security-exposure/index.ts';
+import { runChecks } from '../../packages/passive-checks/run.ts';
+import { sec015, sec016 } from '../../packages/passive-checks/secrets.ts';
+import { sec020 } from '../../packages/passive-checks/transport.ts';
+import type { CheckResult, Finding } from '../../packages/passive-checks/finding.ts';
+import { observeSite } from '../../scanner/observe.ts';
+import { secretFingerprint } from './fingerprint.ts';
+import { PASSIVE_FIXES } from './passive-fixes.ts';
 import { BlockedUrlError, checkUrl } from '../net/guard.ts';
 import { logError, redactDeep, redactText } from './redact.ts';
 import { detailAllowed, performExposureCheck } from './service.ts';
@@ -63,7 +70,7 @@ async function processRow(row: Row): Promise<void> {
     // Anything else, and every scan without a project, stays passive with the reason. The kill switch AUTO_SECURITY_ACTIVE=off turns the ownership checks off everywhere.
     const allowActive = process.env.AUTO_SECURITY_ACTIVE !== 'off';
     const run = await Promise.race([scan.projectId ? performExposureCheck({ projectId: scan.projectId, url: scan.url, userId: null, record: 'active_only', allowActive }) : auditSite(scan.url, { active: false, inactiveReason: NOT_CHECKED_REASON }).then((results) => ({ results, active: false })), timeout]);
-    const raw = run.results; const active = run.active;
+    const raw = [...run.results, ...(await passiveLibrary(scan.url, DEADLINE_MS()))]; const active = run.active;
     // Mask, then check the mask held. If either step fails, nothing is stored: the check ends as "Could not check".
     let masked: ExposureResult[];
     try { masked = redactDeep(raw); const s = JSON.stringify(masked); if (redactText(s) !== s) throw new Error('masking did not hold'); }
@@ -83,6 +90,37 @@ export async function saveSecurityTracks(scanId: string, tracks: unknown): Promi
     const masked = redactDeep(tracks); const s = JSON.stringify(masked); if (redactText(s) !== s) throw new Error('masking did not hold');
     const db = await getDb(); await db.update(schema.scanSecurity).set({ tracks: masked as unknown as Record<string, unknown>[] }).where(eq(schema.scanSecurity.scanId, scanId));
   } catch (e) { logError(`security tracks not stored ${scanId}`, e); }
+}
+
+// ---- SEC-015, SEC-016, SEC-020: three checks of the Build 1 library (the rest wait until after launch) ----
+const LIB_IDS = ['SEC-015', 'SEC-016', 'SEC-020'] as const;
+const LIB_TITLE: Record<string, string> = { 'SEC-015': 'Secret keys readable in the site’s code, including source maps', 'SEC-016': 'Paid-API credentials sent from the browser', 'SEC-020': 'HTTPS redirect and certificate' };
+const SEVERE = new Set(['critical', 'high', 'medium']);
+const unverified = (why: string): ExposureResult[] => LIB_IDS.map((id) => ({ id, title: LIB_TITLE[id], status: 'unverified', severity: null, active: false, plain: why, fix: '', evidence: [] }));
+/** One library result in the stored shape. A finding SEC-011 already reported (the SAME key value, matched in memory only) is dropped, so a key is never counted twice. */
+function toStored(r: CheckResult, isDuplicate: (f: Finding) => boolean): ExposureResult {
+  const id = r.checkId as ExposureResult['id']; const title = LIB_TITLE[id] ?? r.title;
+  if (r.status === 'could_not_check') return { id, title, status: 'unverified', severity: null, active: false, plain: r.why ?? 'This could not be checked.', fix: '', evidence: [] };
+  const fs = r.findings.filter((f) => !isDuplicate(f));
+  if (!fs.length) return { id, title, status: 'pass', severity: null, active: false, plain: r.findings.length ? 'Only keys already listed under SEC-011 were found.' : 'Nothing was found by this check.', fix: '', evidence: [], label: 'observed' };
+  const sev = (['critical', 'high', 'medium'] as const).find((s) => fs.some((f) => f.severity === s)) ?? null;
+  const evidence = id === 'SEC-020' ? fs.map((f) => f.evidence[0]) : fs.map((f) => `${f.title.replace(/ is readable$/, '')}: ${f.evidence[0]}`);
+  return { id, title, status: 'flag', severity: sev && SEVERE.has(sev) ? sev : null, active: false, label: fs.every((f) => f.label === 'inferred') ? 'inferred' : 'observed',
+    plain: id === 'SEC-020' ? `${fs.map((f) => f.title).join('. ')}.` : fs[0].impact, fix: PASSIVE_FIXES[id]?.fix ?? '', yourself: PASSIVE_FIXES[id]?.yourself, evidence };
+}
+async function passiveLibrary(url: string, ms: number): Promise<ExposureResult[]> {
+  if (process.env.AUTO_SECURITY_OBSERVE === 'off') return unverified('These extra page checks are switched off for now.');   // kill switch
+  try {
+    const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timed out')), ms).unref());
+    const obs = await Promise.race([observeSite(url, { maxPages: 1, routes: false }), timeout]);
+    const sec011 = new Set<string>(); for (const t of [...obs.pages.map((p) => p.html), ...obs.scripts.map((s) => s.text)]) for (const v of secretValues(t)) sec011.add(v);   // raw values, in memory, only for this comparison
+    const rawOf = new Map<string, string>();
+    const out = runChecks(obs, { fingerprint: (pid, raw) => { const fp = secretFingerprint(pid, raw); rawOf.set(fp, raw); return fp; } }, { checks: [sec015, sec016, sec020] });
+    if (!out.ok) return unverified('The result could not be stored safely, so nothing was kept.');
+    // One key is one finding across SEC-011, SEC-015 and SEC-016: a key an earlier check already reported (compared in memory by its raw value, never stored) is dropped from the later one.
+    const reported = new Set(sec011);
+    return out.report.results.map((r) => toStored(r, (f) => { const v = rawOf.get(f.fingerprint); if (v === undefined) return false; if (reported.has(v)) return true; reported.add(v); return false; }));
+  } catch (e) { logError(`library checks ${url}`, e); return unverified('The extra page checks could not finish.'); }
 }
 
 // ---- what a viewer sees ----
@@ -110,13 +148,18 @@ export async function securityView(scanId: string, opts: { projectId?: string | 
   const s11 = results.find((r) => r.id === 'SEC-011');
   if (row.status === 'failed' || (row.status === 'done' && !s11)) checks.push({ id: 'SEC-011', title: 'Secret keys in your site’s code', state: 'could_not_check', label: 'not_checked', plain: row.message ?? 'The check could not finish.', evidence: [] });
   else if (s11) checks.push({ id: 'SEC-011', title: s11.title, state: s11.status === 'flag' ? 'exposure' : s11.status === 'pass' ? 'none_found' : 'could_not_check', label: 'observed', plain: s11.plain, evidence: s11.evidence, ...(s11.status === 'flag' ? { fix: s11.fix, yourself: s11.yourself } : {}) });
+  for (const id of LIB_IDS) {
+    const r = results.find((x) => x.id === id); if (!r) continue;
+    const state: CheckState = r.status === 'flag' ? (r.severity && r.label !== 'inferred' ? 'exposure' : 'suggestion') : r.status === 'pass' ? 'none_found' : 'could_not_check';
+    checks.push({ id, title: r.title, state, label: r.status === 'unverified' ? 'not_checked' : (r.label ?? 'observed'), plain: r.plain, evidence: r.evidence, ...(r.status === 'flag' ? { fix: r.fix, yourself: r.yourself } : {}) });
+  }
   for (const id of ['SEC-012', 'SEC-013', 'SEC-014']) {
     const r = results.find((x) => x.id === id);
     if (row.active && r && row.status === 'done') checks.push({ id, title: r.title, state: r.status === 'flag' ? 'exposure' : r.status === 'pass' ? 'none_found' : 'could_not_check', label: 'observed', plain: r.plain, evidence: r.evidence, ...(r.status === 'flag' ? { fix: r.fix, yourself: r.yourself } : {}) });
     else checks.push({ id, title: r?.title ?? id, state: 'not_checked', label: 'not_checked', plain: r?.plain ?? NOT_CHECKED_REASON, evidence: [] });
   }
   const status: SecurityView['status'] = row.status === 'failed' ? 'failed' : row.status === 'done' ? 'done' : 'checking';
-  const exposed = checks.some((c) => c.state === 'exposure'); const unknown = checks.find((c) => c.id === 'SEC-011')?.state === 'could_not_check'; const unfinished = checks.filter((c) => /^SEC-01[234]$/.test(c.id) && c.state === 'could_not_check').length;
+  const exposed = checks.some((c) => c.state === 'exposure'); const unknown = checks.find((c) => c.id === 'SEC-011')?.state === 'could_not_check'; const unfinished = checks.filter((c) => /^SEC-01[23456]$|^SEC-020$/.test(c.id) && c.state === 'could_not_check').length;
   const verdict: SecurityView['verdict'] = status === 'checking' ? null : exposed ? { label: 'Exposure found', detail: 'Something readable by anyone was found. See the items below.' } : unknown ? { label: 'Could not check', detail: 'The check could not finish, so this result says nothing either way.' } : { label: 'No exposure found in checks run', detail: `This covers only the checks listed below${unfinished ? `, and ${unfinished} of them could not finish` : ''}. It does not mean nothing else is exposed.` };
   return { status, verdict, checks, notChecked: row.active ? [NOT_BUILT, ...checks.filter((c) => c.state === 'could_not_check' && /^SEC-01[234]$/.test(c.id)).map((c) => `${c.title} (could not finish)`)] : [NOT_CHECKED_ALWAYS, ...checks.filter((c) => c.state === 'not_checked').map((c) => `${c.title} (needs a Creator or Agency plan and a proved site)`)], footer: FOOTER, accessNote: row.active ? ACCESS_NOTE : null, detail, active: row.active };
 }

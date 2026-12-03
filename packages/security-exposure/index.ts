@@ -9,7 +9,7 @@ import { KINDS, PRIVATE_KEY, PRIVATE_KEY_MASK, JWT, jwtKind, maskedForm, maskedJ
 export { jwtPayload } from './patterns.ts';
 
 export type Severity = 'critical' | 'high' | 'medium';
-export type ExposureResult = { id: 'SEC-011' | 'SEC-012' | 'SEC-013' | 'SEC-014'; title: string; status: 'pass' | 'flag' | 'unverified'; severity: Severity | null; active: boolean; plain: string; fix: string; yourself?: string; evidence: string[] };   // fix: a message to paste into the AI builder; yourself: what only the owner can do
+export type ExposureResult = { id: 'SEC-011' | 'SEC-012' | 'SEC-013' | 'SEC-014' | 'SEC-015' | 'SEC-016' | 'SEC-020'; title: string; status: 'pass' | 'flag' | 'unverified'; severity: Severity | null; active: boolean; plain: string; fix: string; yourself?: string; evidence: string[]; label?: 'observed' | 'inferred' };   // fix: a message to paste into the AI builder; yourself: what only the owner can do
 export type AuditOptions = { active: boolean; fetchImpl?: typeof fetch; supabaseBaseFor?: (ref: string) => string | null; inactiveReason?: string };   // supabaseBaseFor: tests only
 
 const MAX_BODY = 3_000_000, TIMEOUT = 6000;
@@ -48,6 +48,14 @@ export function scanCode(code: string, location = 'the page'): Keys {
     else if (j.id === 'jwt_anon' && j.ref) anon.push({ token: m[0], ref: j.ref });
   }
   return { secrets, anon };
+}
+/** The raw secret values SEC-011 would report in this text. Used only in memory, to tell whether another check found the SAME key (so one key is never counted twice). It is never stored, logged or returned. */
+export function secretValues(code: string): string[] {
+  const out = new Set<string>();
+  for (const k of KINDS) if (k.leak) for (const m of code.matchAll(k.re)) out.add(m[0]);
+  for (const m of code.matchAll(PRIVATE_KEY)) out.add(m[0]);
+  for (const m of code.matchAll(JWT)) if (jwtKind(m[0]).id === 'jwt_service') out.add(m[0]);
+  return [...out];
 }
 const tablesIn = (code: string) => [...new Set([...code.matchAll(/\.from\(\s*["'`]([a-z_][a-z0-9_]{0,62})["'`]\s*\)/g)].map((m) => m[1]))];
 
@@ -136,7 +144,8 @@ export function limitDetail(results: ExposureResult[], detail: boolean): Exposur
   return results.map((r) => {
     if (r.status !== 'flag' || !r.evidence.length) return r;
     if (r.evidence.every((e) => /^\d+ × [^:]+$/.test(e) && !/ \(in /.test(e)) || (r.evidence.length === 1 && /^\d+ found$/.test(r.evidence[0]))) return r;
-    if (r.id !== 'SEC-011') return { ...r, evidence: [`${r.evidence.length} found`] };
+    if (r.id === 'SEC-020') return r;   // a missing redirect or an expiring certificate names no key and no data: anyone may read it
+    if (r.id !== 'SEC-011' && r.id !== 'SEC-015' && r.id !== 'SEC-016') return { ...r, evidence: [`${r.evidence.length} found`] };
     const counts = new Map<string, number>();
     for (const e of r.evidence) { const m = /^([^:]{1,60}): /.exec(e); const kind = m ? m[1] : 'secret key'; counts.set(kind, (counts.get(kind) ?? 0) + 1); }
     return { ...r, evidence: [...counts].map(([k, n]) => `${n} × ${k}`) };
