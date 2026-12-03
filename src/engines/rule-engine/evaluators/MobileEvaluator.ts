@@ -1,7 +1,7 @@
 import { CategoryEvaluator } from '../RuleEvaluator.ts';
 import type { ScorerOptions } from '../RuleScorer.ts';
 import type { WebsiteContext } from '../RuleTypes.ts';
-import { pickMeta, text } from './pick.ts';
+import { pickMeta } from './pick.ts';
 
 /** Mobile reviewer (measurements first). Sees only: the 320px measurements and main-action probe; judgement rules also get the headings and calls to action */
 export class MobileEvaluator extends CategoryEvaluator {

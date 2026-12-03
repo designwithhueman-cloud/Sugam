@@ -8,7 +8,12 @@
     "build": "node node_modules/next/dist/bin/next build",
     "start": "node node_modules/next/dist/bin/next start -p 3100",
     "worker": "node --experimental-strip-types worker/run.ts",
-    "db:generate": "node node_modules/drizzle-kit/bin.cjs generate"
+    "db:generate": "node node_modules/drizzle-kit/bin.cjs generate",
+    "test:all": "node scripts/test-all.mjs",
+    "test:list": "node scripts/test-all.mjs --list",
+    "batch": "node --experimental-strip-types scripts/batch.ts",
+    "reliability": "node --experimental-strip-types scripts/reliability.ts",
+    "plan-scope": "node --experimental-strip-types scripts/plan-scope.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
@@ -25,6 +30,7 @@
     "lighthouse": "^13.6.0",
     "lucide-react": "^1.73.0",
     "next": "^16.4.6",
+    "parse5": "8.1.1",
     "pg": "^8.23.1",
     "playwright": "^1.65.1",
     "react": "^19.3.1",

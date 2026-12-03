@@ -8,3 +8,23 @@ next-env.d.ts
 audit-output/
 test-account.txt
 --help/
+deploy/production.env
+
+# local-only files
+.DS_Store
+# only the project's own skills are shared; everything else under .claude stays local
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/ux-workflow/
+!.claude/skills/accessibility/
+!.claude/skills/design-brand/
+!.claude/skills/mobile-responsive/
+!.claude/skills/performance/
+!.claude/skills/differentiation/
+!.claude/skills/conversion/
+!.claude/skills/product-clarity/
+!.claude/skills/trust/
+!.claude/skills/web-security/
+!.claude/skills/journeys/
+_d2.mjs

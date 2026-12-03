@@ -33,7 +33,7 @@ export function AuthForm({ mode, next, providers = [], error }: { mode: 'login' 
   return (
     <div className="mx-auto w-full max-w-md rounded-[2rem] border border-black/10 bg-white p-7 shadow-[0_18px_40px_-26px_rgba(0,0,0,0.3)] sm:p-9">
       <h1 className="text-3xl font-semibold tracking-[-0.025em] text-ink">{signup ? 'Create your free account' : 'Welcome back'}</h1>
-      <p className="mt-2 text-lg leading-snug text-neutral-800">{signup ? 'Keep your scan history and see every issue type, not just the top few.' : 'Pick up where you left off.'}</p>
+      <p className="mt-2 text-lg leading-snug text-neutral-800">{signup ? 'Keep your report and scan history, and open one fix written for your builder.' : 'Pick up where you left off.'}</p>
 
       <p id="auth-error" ref={err} tabIndex={-1} role="alert" className="mt-5 rounded-2xl bg-[#fde0dc] px-4 py-3 text-base font-medium text-[#7a1710]" hidden={!message}>{message}</p>
 
@@ -63,7 +63,7 @@ export function AuthForm({ mode, next, providers = [], error }: { mode: 'login' 
         <button type="submit" disabled={pending} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-ink text-lg font-semibold text-white hover:bg-neutral-800 disabled:opacity-60">{pending ? 'One moment…' : signup ? 'Create account' : 'Sign in'}{!pending && <ArrowRight aria-hidden className="size-5" />}</button>
       </form>
 
-      <p className="mt-6 text-lg text-neutral-800">{signup ? 'Already have an account? ' : 'New to Sugam? '}<Link className="font-semibold text-ink underline underline-offset-4" href={`/${signup ? 'login' : 'signup'}${q}`}>{signup ? 'Sign in' : 'Create a free account'}</Link></p>
+      <p className="mt-6 text-lg text-neutral-800">{signup ? 'Already have an account? ' : 'New to Avara? '}<Link className="font-semibold text-ink underline underline-offset-4" href={`/${signup ? 'login' : 'signup'}${q}`}>{signup ? 'Sign in' : 'Create a free account'}</Link></p>
       {signup && <p className="mt-3 text-sm leading-snug text-neutral-700">By creating an account you agree to the <Link href="/terms" className="underline underline-offset-2">Terms</Link> and the <Link href="/privacy" className="underline underline-offset-2">Privacy page</Link>.</p>}
     </div>
   );

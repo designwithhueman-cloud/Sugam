@@ -28,7 +28,7 @@ Confirm or establish:
 - **Compliance Baseline:** Default to **WCAG 2.2 Level AA** unless the user specifies **ADA Title II** (WCAG 2.1 AA), **EU EAA / EN 301 549**, or **Ontario AODA** (WCAG 2.0 AA).
 
 ### Step 2: Gather Deterministic & Visual Telemetry
-- If running in an environment with Node.js and Playwright available, execute `scripts/audit-page.mjs <url> ./audit-output` to collect desktop (`1280x800`) and mobile reflow (`320x640`) `axe-core` JSON, tab-order traces, and PNG screenshots.
+- If running in an environment with Node.js and Playwright available, collect desktop (`1280x800`) and mobile reflow (`320x640`) `axe-core` JSON, tab-order traces, and PNG screenshots. (this skill ships no script for it).
 - If the user provides HTML/React/Vue code, `axe-core` JSON, Playwright accessibility trees, Guidepup screen-reader logs, or screenshots directly, inspect all attached artifacts before writing conclusions.
 
 ### Step 3: Evaluate Across All 6 Accessibility Pillars

@@ -1,7 +1,7 @@
 import { CategoryEvaluator } from '../RuleEvaluator.ts';
 import type { ScorerOptions } from '../RuleScorer.ts';
 import type { WebsiteContext } from '../RuleTypes.ts';
-import { pickMeta, text } from './pick.ts';
+import { pickMeta } from './pick.ts';
 
 /** Design reviewer. Sees only: sampled typography, headings, calls to action and the screenshots */
 export class DesignEvaluator extends CategoryEvaluator {

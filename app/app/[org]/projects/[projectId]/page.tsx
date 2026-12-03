@@ -1,118 +1,135 @@
+// One client project, answer first: the page score, the single most important problem, the categories and one line per journey. Everything else
+// (findings, journey details and fixes, what changed) has its own tab and is linked, not repeated. Numbers come from the report's own view.
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { eq } from 'drizzle-orm';
-import { ShieldCheck, ScanSearch, UserCheck, Keyboard, ArrowRight, TriangleAlert, Table2, Contrast, Mic, AudioLines, Check } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { getDb, schema } from '@/lib/db/index.ts';
 import { requireUser } from '@/lib/auth.ts';
-import { projectAccess } from '@/lib/access.ts';
+import { orgForSlug, projectAccess } from '@/lib/access.ts';
 import { siteStats } from '@/lib/dashboard.ts';
-import { STANDARDS } from '@/lib/standards.ts';
-import { PILLARS, PILLAR_KEYS } from '@/lib/groups.ts';
-import { SegmentedBar, FIX_COLORS, FIX_LABELS, SEV_STATUS, SEV_ICON } from '@/components/dashboard/SegmentedBar.tsx';
+import { loadReadiness } from '@/lib/readiness-data.ts';
+import { loadReport } from '@/lib/report.ts';
+import { buildView } from '@/lib/review-view.ts';
+import { PageHead } from '@/components/dashboard/PageHead.tsx';
+import { DayDate, Panel, btnPrimary } from '@/components/dashboard/bits.tsx';
+import { LEVELS } from '@/lib/levels.ts';
+import { cn } from '@/lib/utils.ts';
+import { ScanProgress } from '@/components/ScanProgress.tsx';
+import { RescanButton } from '@/components/report/RescanButton.tsx';
+import { hasFeature } from '@/lib/plans.ts';
+import { ProjectTabs } from '@/components/dashboard/ProjectTabs.tsx';
+import { OverviewLive } from '@/components/dashboard/OverviewLive.tsx';
+import { Categories, ScoreCard } from '@/components/dashboard/OverviewParts.tsx';
+import { latestCheck, checkView } from '@/lib/flows/auto.ts';
+import { projectChanges, journeySummary, scanStates } from '@/lib/project-results.ts';
+import { isVerified, originOf } from '@/lib/security/ownership.ts';
+import { detailAllowed, latestRuns } from '@/lib/security/service.ts';
+import { verdict } from '@/packages/security-exposure/index.ts';
 
 export const dynamic = 'force-dynamic';
-const Card = ({ children, className = '', label }: { children: React.ReactNode; className?: string; label?: string }) =>
-  <section aria-labelledby={label} className={`rounded-2xl border border-stone-line bg-white p-5 ${className}`}>{children}</section>;
-const PILLAR_ICON = { visual: Contrast, voice: Mic, keyboard: Keyboard, screen_reader: AudioLines } as const;
-const btn = 'inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold';
+export const metadata = { title: 'Project overview | Avara' };
+const h2 = 'text-[1.375rem] font-semibold tracking-tight text-ink';
 
-export default async function SiteDashboard({ params }: { params: Promise<{ org: string; projectId: string }> }) {
+export default async function ProjectOverview({ params }: { params: Promise<{ org: string; projectId: string }> }) {   // ?scan=<id> is where a one-URL scan lands while it runs
   const { org, projectId } = await params;
   const user = await requireUser(`/app/${org}/projects/${projectId}`);
-  const pa = await projectAccess(user, projectId); if (!pa) notFound();
+  const [pa, oa] = await Promise.all([projectAccess(user, projectId), orgForSlug(user, org)]); if (!pa || !oa) notFound();
   const p = pa.project; const db = await getDb();
   const [client] = await db.select().from(schema.clients).where(eq(schema.clients.id, p.clientId));
   const s = await siteStats(p.id);
-  const base = `/app/${org}/projects/${p.id}`;
-  const levels = [
-    { key: 'auto', label: 'Automated rules', icon: ScanSearch, done: !!s.latest, note: 'axe-core and Sugam checks' },
-    { key: 'kb', label: 'Keyboard and visual', icon: Keyboard, done: !!s.latest, note: '25-step Tab trace, 320px reflow' },
-    { key: 'human', label: 'Human verified', icon: UserCheck, done: !!s.latest && s.undecided === 0, note: s.latest ? `${s.undecided} waiting · ${s.decided} decided` : 'Needs a scan first' },
-  ];
-  const pillarMax = s.byPillar ? Math.max(1, ...Object.values(s.byPillar)) : 1;
+  const [org0] = await db.select({ plan: schema.organizations.plan }).from(schema.organizations).where(eq(schema.organizations.id, p.organizationId));
+  // The Free overview is four things: the page score, the top confirmed issue, View fix, and Rescan. Everything else (changes, journeys, readiness, the
+  // accessibility breakdown) is part of the paid plans or lives on the Findings and History tabs.
+  if (!hasFeature(org0?.plan ?? 'free', 'full_report')) {
+    const fRoot = `/app/${org}`, fBase = `${fRoot}/projects/${p.id}`; const fStates = await scanStates(p.id);
+    const fReport = s.latest ? await loadReport(s.latest.id) : null; const fView = fReport ? buildView(fReport, 'free') : null;
+    const fLead = fView?.primary && fView.primary.kind !== 'review' ? fView.primary : null; const fHref = s.latest ? `/scans/${s.latest.id}${fLead?.issueId ? `?issue=${fLead.issueId}` : ''}` : fBase;
+    const outside = fReport?.pageSummary?.outsidePlan ?? [];
+    return (
+      <main id="main" className="mx-auto w-full max-w-[76rem] px-4 pb-16 pt-5 sm:px-6 lg:px-10 lg:pt-8" data-testid="free-overview">
+        <PageHead crumbs={[{ label: oa.org.name, href: fRoot }, { label: 'Client projects', href: `${fRoot}/projects` }, ...(client ? [{ label: client.name }] : [])]} current="Project overview" title={p.name} sub={<>{p.liveUrl || p.stagingUrl}</>} />
+        <ProjectTabs base={fBase} active="overview" free />
+        {fStates.running && (
+          <Panel aria-labelledby="run-h" className="mb-6 p-5 sm:p-7" data-testid="scan-running">
+            <h2 id="run-h" className={cn(h2, '[overflow-wrap:anywhere]')}>Scanning {fStates.running.url}</h2>
+            <div className="mt-4"><ScanProgress id={fStates.running.id} url={fStates.running.url} /></div>
+          </Panel>)}
+        {fStates.failed && !fStates.running && (
+          <div role="alert" data-testid="scan-failed" className="mb-6 rounded-2xl border border-[#f1b8a8] bg-[#fde7e1] p-5 text-[#7a1f0b]"><h2 className="text-lg font-semibold">The last scan could not finish</h2><p className="mt-1">{fStates.failed.error?.message ?? 'The scan failed.'}</p></div>)}
+        {!s.latest || !fView ? (fStates.running ? null : <Panel aria-labelledby="none-h" className="p-5 sm:p-7"><h2 id="none-h" className={h2}>No scans yet</h2><p className="mt-1 max-w-2xl text-pine-700">Run the first scan of {p.liveUrl || p.stagingUrl || 'this site'} to see its page score and the first thing to fix.</p><Link href={`${fBase}/scanner`} className={cn(btnPrimary, 'mt-4')}>Run the first scan<ArrowRight aria-hidden className="size-4" /></Link></Panel>) : (
+          <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+            <Panel aria-labelledby="fscore-h" className="p-5 sm:p-7" data-testid="free-score">
+              <h2 id="fscore-h" className="text-sm font-medium text-pine-600">Page score</h2>
+              <p className="mt-1 text-[3rem] font-semibold leading-none tracking-tight text-ink tabular-nums">{s.score?.score != null ? s.score.score : 'Not scored'}{s.score?.score != null && <span className="text-xl text-pine-600">/100</span>}</p>
+              <p className="mt-3 text-sm text-pine-600">{outside.length ? 'UX, design, accessibility and the mobile checks that measure them. Other checks are outside the Free plan and not in this score.' : s.score?.reason ?? ''}</p>
+            </Panel>
+            <Panel aria-labelledby="ftop-h" className="p-5 sm:p-7" data-testid="free-top-issue">
+              <h2 id="ftop-h" className="text-sm font-medium text-pine-600">Top confirmed issue</h2>
+              {fLead ? (<>
+                <h3 className="mt-1 text-xl font-semibold leading-snug text-ink sm:text-2xl" data-testid="free-top-title">{fLead.title}</h3>
+                {fLead.location && <p className="mt-1 text-[15px] text-pine-700">{fLead.location}</p>}
+                {fLead.sentence && <p className="mt-2 max-w-2xl text-[15px] text-[#3d3654]">{fLead.sentence}</p>}
+                <div className="mt-4 flex flex-wrap items-center gap-3"><Link href={fHref} className={btnPrimary} data-testid="view-fix">View fix<ArrowRight aria-hidden className="size-4" /></Link><RescanButton scanId={s.latest.id} label="Rescan" /></div>
+              </>) : (<>
+                <p className="mt-1 text-lg font-semibold text-ink" data-testid="free-no-issue">No confirmed issues in what was checked.</p>
+                <div className="mt-4"><RescanButton scanId={s.latest.id} label="Rescan" /></div>
+              </>)}
+            </Panel>
+          </div>)}
+      </main>);
+  }
+  const plan = org0?.plan ?? 'free';
+  const root = `/app/${org}`, base = `${root}/projects/${p.id}`;
+  const report = s.latest ? await loadReport(s.latest.id) : null;
+  const view = report ? buildView(report, report.locked ? 'free' : 'paid') : null;
+  const items = view ? [...(view.primary ? [view.primary] : []), ...view.others] : [];
+  const top = items.find((i) => i.level !== 'review') ?? null;
+  const [readiness, changes, journeys, states, autoRow] = await Promise.all([loadReadiness(p, org, plan), s.latest ? projectChanges(s.latest.id) : null, journeySummary(p.id), scanStates(p.id), latestCheck(p.id)]);
+  const auto = autoRow ? await checkView(autoRow) : null;   // the journey check of the latest scan, found and replayed on its own
+  let security: { state: string; action: string; tone: string; clear?: boolean } | null = null;
+  {   // every plan: the passive check. Only a paid plan can confirm ownership.
+    const paid = hasFeature(plan, 'exposure_checks');
+    const [verified, runs] = await Promise.all([paid ? isVerified(p.organizationId, originOf(p.liveUrl)) : false, latestRuns(p.id, 1, await detailAllowed(p.id))]);
+    const v = runs[0] ? verdict(runs[0].results, { ownershipChecks: paid }) : null;
+    security = !v ? { state: 'Not checked', action: !paid || verified ? 'Run checks' : 'Verify ownership', tone: 'bg-[#ece6ff] text-[#35197a]' }
+      : v.level === 'ok' ? { state: 'No problems found', action: 'View', tone: 'bg-[#e8f7c9] text-[#33510a]', clear: true }
+      : v.level === 'partial' ? { state: 'Partly checked', action: !paid || verified ? 'View' : 'Verify ownership', tone: 'bg-[#ffecc7] text-[#6b3b00]' }
+      : { state: 'Problems found', action: 'View', tone: 'bg-[#fde0e0] text-[#8a1c14]' };
+  }
+  const url = p.liveUrl || p.stagingUrl;
 
   return (
-    <main id="main" className="w-full max-w-[1440px] space-y-4 px-4 py-6 lg:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-pine-700">{client?.name}</p>
-          <h1 className="text-2xl font-bold text-pine-900 sm:text-3xl">{p.name}</h1>
-          <p className="break-all text-sm text-slate-700">{p.liveUrl || p.stagingUrl} · {STANDARDS[p.defaultStandard].label}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href={`${base}/reports`} className={`${btn} border border-stone-line bg-white text-pine-900 hover:bg-stone`}><Table2 aria-hidden className="size-4" />All issues and fixes</Link>
-          <Link href={`${base}/scanner`} className={`${btn} bg-pine-900 text-white hover:bg-pine-700`}>Run a new scan<ArrowRight aria-hidden className="size-4" /></Link>
-        </div>
-      </header>
+    <main id="main" className="mx-auto w-full max-w-[76rem] px-4 pb-16 pt-5 sm:px-6 lg:px-10 lg:pt-8">
+      <PageHead crumbs={[{ label: oa.org.name, href: root }, { label: 'Client projects', href: `${root}/projects` }, ...(client ? [{ label: client.name }] : [])]} current="Project overview" title={p.name} sub={url}>
+        {s.latest ? <RescanButton scanId={s.latest.id} label="Rescan page" compact /> : <Link href={`${base}/scanner`} className={btnPrimary}>Run a scan<ArrowRight aria-hidden className="size-4" /></Link>}
+      </PageHead>
+      <ProjectTabs base={base} active="overview" />
 
-      {!s.latest ? (
-        <Card><h2 className="text-xl font-bold text-pine-900">No scans yet</h2><p className="mt-1 text-slate-700">Run the first scan to see issues, fixes and progress here.</p><Link href={`${base}/scanner`} className={`${btn} mt-4 bg-pine-900 text-white`}>Open the scanner</Link></Card>
-      ) : (<>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Latest scan">
-          {[
-            ['Sugam score', String(s.latest.score ?? '–'), s.change ? `${s.change.delta >= 0 ? '+' : ''}${s.change.delta} since last scan` : 'First scan'],
-            ['Confirmed failures', String(s.buckets!.confirmed), 'Must be fixed'],
-            ['Needs human review', String(s.undecided), `${s.decided} already decided`],
-            ['Resolved since last scan', s.change ? String(s.change.resolved) : '–', s.change ? `${s.change.introduced} new` : 'Needs two scans'],
-          ].map(([k, v, n]) => (
-            <div key={k} className="rounded-2xl border border-stone-line bg-white p-4"><dt className="text-xs font-semibold uppercase tracking-wide text-slate-700">{k}</dt><dd className="mt-1 text-3xl font-extrabold tabular-nums text-pine-900">{v}</dd><dd className="text-xs text-slate-700">{n}</dd></div>
-          ))}
-        </dl>
+      {states.running && (
+        <Panel aria-labelledby="run-h" className="mb-4 p-5" data-testid="scan-running">
+          <h2 id="run-h" className={cn(h2, '[overflow-wrap:anywhere]')}>Scanning {states.running.url}</h2>
+          <div className="mt-4"><ScanProgress id={states.running.id} url={states.running.url} /></div>
+        </Panel>)}
+      {states.failed && !states.running && (
+        <div role="alert" data-testid="scan-failed" className="mb-4 rounded-2xl border border-[#f1b8a8] bg-[#fde7e1] p-5 text-[#7a1f0b]">
+          <h2 className="text-lg font-semibold">The last scan could not finish</h2>
+          <p className="mt-1">{states.failed.error?.message ?? 'The scan failed.'}{s.latest ? ' The results below are from the last scan that finished.' : ''} <Link href={`${base}/scanner`} className="font-semibold underline underline-offset-4">Try again</Link></p>
+        </div>)}
+      {!s.latest && !states.running && (
+        <Panel aria-labelledby="none-h" className="mb-4 p-5 sm:p-7">
+          <h2 id="none-h" className={h2}>No scans yet</h2>
+          <p className="mt-1 max-w-2xl text-pine-700">Run the first scan of {url || 'this site'} to see its score and the first thing to fix.</p>
+          <Link href={`${base}/scanner`} className={cn(btnPrimary, 'mt-4')}>Run the first scan<ArrowRight aria-hidden className="size-4" /></Link>
+        </Panel>)}
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
-          <Card label="ff-h">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="ff-h" className="text-lg font-bold text-pine-900">Fix these first</h2>
-              <p className="text-sm text-slate-700">From the {s.latest.environment} scan, {s.latest.completedAt!.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}</p>
-            </div>
-            {s.fixFirst.length ? (
-              <ol className="mt-3 divide-y divide-stone-line">{s.fixFirst.map((i, n) => (
-                <li key={i.id} className="flex items-start gap-3 py-3">
-                  <span aria-hidden className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-pine-900 text-sm font-bold text-white">{n + 1}</span>
-                  <div className="min-w-0 flex-1">
-                    <Link href={`${base}/reports?open=${i.id}`} className="font-semibold text-pine-800 underline underline-offset-2 hover:text-pine-600">{i.title}</Link>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-slate-700">
-                      <span className="inline-flex items-center gap-1"><span aria-hidden style={{ color: SEV_STATUS[i.severity] }}>{SEV_ICON[i.severity]}</span><span className="capitalize">{i.severity}</span></span>
-                      <span>{i.instanceCount} instance{i.instanceCount === 1 ? '' : 's'}</span><span>{FIX_LABELS[i.roleTag]}</span>
-                    </p>
-                  </div>
-                </li>))}</ol>
-            ) : <p className="mt-3 flex items-center gap-2 text-slate-700"><Check aria-hidden className="size-5 text-pine-700" />No confirmed failures left. Check the items waiting for review.</p>}
-            {s.undecided > 0 && <p className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950"><TriangleAlert aria-hidden className="size-4" />{s.undecided} finding{s.undecided === 1 ? '' : 's'} need a person to decide. <Link className="font-semibold underline" href={`${base}/reports?result=needs_review`}>Review them</Link></p>}
-          </Card>
-
-          <Card label="cov-h">
-            <h2 id="cov-h" className="flex items-center gap-2 text-lg font-bold text-pine-900"><ShieldCheck aria-hidden className="size-5 text-pine-700" />Verification coverage</h2>
-            <ol className="mt-3 space-y-2" aria-label="Verification levels">
-              {levels.map((l) => (
-                <li key={l.key} className={`flex items-center gap-3 rounded-xl border p-3 ${l.done ? 'border-pine-200 bg-pine-50' : 'border-stone-line bg-sand'}`}>
-                  <l.icon aria-hidden className="size-5 shrink-0 text-pine-800" />
-                  <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-bark">{l.label}</p><p className="text-xs text-slate-700">{l.note}</p></div>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${l.done ? 'bg-pine-800 text-white' : 'bg-stone text-bark'}`}>{l.done ? 'Done' : 'Open'}</span>
-                </li>
-              ))}
-            </ol>
-            <p className="mt-3 text-xs text-slate-700">Automated testing finds a share of barriers. Sugam never claims legal compliance.</p>
-          </Card>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <Card label="pil-h" className="md:col-span-2 xl:col-span-1">
-            <h2 id="pil-h" className="text-lg font-bold text-pine-900">Open issues by pillar</h2>
-            <ul className="mt-3 space-y-2.5">
-              {PILLAR_KEYS.map((k) => { const Icon = PILLAR_ICON[k]; const n = s.byPillar![k]; return (
-                <li key={k}><Link href={`${base}/reports?pillar=${k}`} className="group block rounded-lg p-1 hover:bg-sand">
-                  <span className="flex items-center gap-2 text-sm"><Icon aria-hidden className="size-4 text-pine-800" /><span className="flex-1 font-semibold text-bark group-hover:underline">{PILLARS[k].label}</span><span className="font-bold tabular-nums">{n}</span></span>
-                  <span aria-hidden className="mt-1 block h-2 rounded-full bg-stone"><span className="block h-2 rounded-full bg-pine-700" style={{ width: `${(n / pillarMax) * 100}%` }} /></span>
-                </Link></li>); })}
-            </ul>
-          </Card>
-          <Card label="fix-h"><h2 id="fix-h" className="mb-3 text-lg font-bold text-pine-900">Open issues by fix type</h2>
-            <SegmentedBar title="Open issues by fix type" parts={(['design', 'no_code', 'dev'] as const).map((k) => ({ key: k, label: FIX_LABELS[k], value: s.byFix![k], color: FIX_COLORS[k] }))} /></Card>
-          <Card label="sev-h"><h2 id="sev-h" className="mb-3 text-lg font-bold text-pine-900">Open issues by severity</h2>
-            <SegmentedBar title="Open issues by severity" parts={(['critical', 'serious', 'moderate', 'minor'] as const).map((k) => ({ key: k, label: k[0].toUpperCase() + k.slice(1), icon: SEV_ICON[k], value: s.bySeverity![k], color: SEV_STATUS[k] }))} /></Card>
-        </div>
-      </>)}
+      <OverviewLive key={auto?.id ?? 'none'} base={base} initial={auto ? JSON.parse(JSON.stringify(auto)) : null} saved={journeys.map((j) => ({ id: j.id, name: j.name, status: j.status, newlyBroken: j.newlyBroken, at: j.at ? new Date(j.at).toISOString() : null }))} scanned={!!view}
+        observations={view?.board.totals.review ?? 0}
+        fixCount={items.filter((i) => i.level !== 'review').length}
+        finding={top && s.latest ? { title: top.title, where: top.location, level: LEVELS[top.level].label, why: top.sentence && !top.sentence.startsWith(top.title.replace(/\.$/, '')) ? top.sentence : '', href: `/scans/${s.latest.id}${top.issueId ? `?issue=${top.issueId}` : ''}` } : null}
+        head={s.latest && view ? <ScoreCard score={s.score?.score ?? null} reason={s.score?.reason ?? null} delta={s.change?.delta ?? null} scopeChanged={!!(s.change as { scopeChanged?: boolean } | null)?.scopeChanged} contributing={report?.pageSummary?.contributing ?? null} changes={changes} base={base} readiness={readiness} when={<>scanned <DayDate date={s.latest.completedAt!} lower /></>} /> : null}>
+        {s.latest && report?.pageSummary ? <Categories summary={report.pageSummary} scanId={s.latest.id} base={base} security={security} /> : null}
+      </OverviewLive>
     </main>
   );
 }
