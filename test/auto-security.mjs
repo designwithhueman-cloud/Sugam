@@ -62,6 +62,15 @@ check('Agency before proof: the same result as anonymous and Free: a type and a 
 check('the reason differs by what the person can do: Free and anonymous are told it needs a plan; a paid site that is not proved yet is told to confirm ownership', /Creator and Agency/.test(get(F.view, 'SEC-012')?.plain ?? '') && !/Creator and Agency/.test(get(AG.view, 'SEC-012')?.plain ?? '') && /confirm you own/i.test(get(AG.view, 'SEC-012')?.plain ?? ''), get(AG.view, 'SEC-012')?.plain?.slice(0, 80));
 check('Free and Agency responses carry no key, preview or location either', ![F.text, AG.text].some((t) => [STRIPE, SERVICE].some((s) => t.includes(s)) || /\(in /.test(t)));
 
+// ---- D1: the report lists SEC-001 to SEC-010 and SEC-011 once each, for a truly anonymous scan and for a Free account, from this page's real signals ----
+{ const ids = (v) => v.checks.map((c) => c.id); const ten = Array.from({ length: 10 }, (_, i) => `SEC-0${String(i + 1).padStart(2, '0')}`);
+  for (const [who, v] of [['anonymous (no account)', A.view], ['Free account', F.view]]) {
+    check(`${who}: SEC-001 to SEC-010 and SEC-011 each appear exactly once, and no ID appears twice`, ten.concat('SEC-011').every((id) => ids(v).filter((x) => x === id).length === 1) && new Set(ids(v)).size === ids(v).length, ids(v).join());
+    check(`${who}: the ten are real results of this page, not placeholders: each has a state, a label and its own wording, and the missing-header findings name the header`, ten.every((id) => { const c = get(v, id); return c && ['none_found', 'suggestion', 'exposure', 'could_not_check'].includes(c.state) && c.label === 'observed' && c.title && c.plain; }) && /Content-Security-Policy/.test(get(v, 'SEC-003')?.plain ?? '') && get(v, 'SEC-003').state === 'suggestion', ten.map((id) => `${id}:${get(v, id)?.state}`).join(' '));
+  }
+  check('anonymous and Free get the same state for each of SEC-001 to SEC-011 on the same page', ten.concat('SEC-011').every((id) => get(A.view, id)?.state === get(F.view, id)?.state), ten.concat('SEC-011').filter((id) => get(A.view, id)?.state !== get(F.view, id)?.state).join());
+  check('SEC-011 agrees with the verdict: found, so the verdict is "Exposure found" and no other row repeats the same key', get(A.view, 'SEC-011')?.state === 'exposure' && A.view.verdict.label === 'Exposure found' && !ten.some((id) => /× .*(key|token)/i.test((get(A.view, id)?.evidence ?? []).join()))); }
+
 // ---- 4. once the site is proved on a paid plan: the place and masked preview appear, and the ownership checks run by themselves ----
 const g0 = await call(agency.rq, 'GET', API); fx.state.token = g0.body.token;
 const own = await call(agency.rq, 'POST', API + '/ownership', {}); check('(setup) the site is proved by the line on the page', own.body?.verified === true);
