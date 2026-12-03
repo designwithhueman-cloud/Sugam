@@ -3,7 +3,7 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
 import { rnd, makeCanaries } from './support/canaries.mjs';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'avara-boundary-')); const PORT = 4461; const BASE = `http://127.0.0.1:${PORT}`;
-Object.assign(process.env, { PGLITE_DIR: path.join(tmp, 'db'), STORAGE_DIR: path.join(tmp, 'objects'), ALLOW_PRIVATE_HOSTS: `127.0.0.1:${PORT}`, AVARA_PERF: 'off', AVARA_LAUNCH: 'off', AVARA_AI: 'off', SUGAM_SECRET: 'boundary-test-secret' });
+Object.assign(process.env, { PGLITE_DIR: path.join(tmp, 'db'), STORAGE_DIR: path.join(tmp, 'objects'), ALLOW_PRIVATE_HOSTS: `127.0.0.1:${PORT}`, AVARA_PERF: 'off', AVARA_LAUNCH: 'off', AVARA_AI: 'off', SUGAM_SECRET: globalThis.crypto.randomUUID() });
 delete process.env.DATABASE_URL; delete process.env.REDIS_URL; globalThis.__sugamQueue = { add: async () => {} };
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };

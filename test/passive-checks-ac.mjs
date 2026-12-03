@@ -2,7 +2,7 @@
 // Acceptance: a live key is critical and appears nowhere raw; restricted keys are flagged; public keys, the anon key and placeholders are not; a service-role JWT and sb_secret are reported masked;
 // .env is never requested; the same site gives the same results twice; a rotated key changes its fingerprint; no verdict wording promises anything. Needs Chrome. Run: node --experimental-strip-types test/passive-checks-ac.mjs
 import { makeCanaries, rnd, RAW } from './support/canaries.mjs';
-const PORT = 4465; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${PORT}`; process.env.SUGAM_SECRET = 'passive-test-secret';
+const PORT = 4465; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${PORT}`; process.env.SUGAM_SECRET = globalThis.crypto.randomUUID();
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const { createPassiveSite } = await import('../fixture/apps/passive-site.mjs'); const { observeSite } = await import('../scanner/observe.ts');

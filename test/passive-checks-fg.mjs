@@ -1,7 +1,7 @@
 // Build 1 checks F and G (SEC-035 to SEC-042): privacy observations and clickjacking, plus the whole set together. Acceptance: no cookie value is kept; the results carry no legal conclusion and
 // no verdict word; every report lists what was not checked; the same observation gives the same results. Needs Chrome. Run: node --experimental-strip-types test/passive-checks-fg.mjs
 import { rnd } from './support/canaries.mjs';
-const PORT = 4467; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${PORT}`; process.env.SUGAM_SECRET = 'passive-test-secret';
+const PORT = 4467; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${PORT}`; process.env.SUGAM_SECRET = globalThis.crypto.randomUUID();
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const { createPassiveSite } = await import('../fixture/apps/passive-site.mjs'); const { observeSite } = await import('../scanner/observe.ts');

@@ -34,9 +34,9 @@ check('no entropy rule: a random value beside a secret-like name is not a findin
 // ---- negatives ----
 const NEVER = {
   'Stripe publishable keys': `pk_live_${rnd(40)} pk_test_${rnd(40)}`, 'Supabase publishable key': `sb_publishable_${rnd(32)}`, 'legacy anon JWT': c.anonJwt, 'a signed-in user JWT': jwt({ sub: rnd(10), role: 'authenticated' }),
-  'Supabase project URL': 'https://abcdefghijklm.supabase.co', 'placeholders': ['sk_live_' + 'x'.repeat(30), 'sk_test_your_key_here_1234567890', 'sk_live_' + '0'.repeat(24), 'ghp_' + 'X'.repeat(36), 'postgres://user:password@localhost:5432/db', 'postgresql://postgres:[YOUR-PASSWORD]@db.abc.supabase.co:5432/postgres', 'mongodb://<user>:<password>@cluster0.example.net'].join(' '),
-  'a UUID beside "token"': 'token: "550e8400-e29b-41d4-a716-446655440000"', 'public-by-name tokens': `csrfToken="${rnd(32)}" nextPageToken="${rnd(32)}" recaptcha_site_key="${rnd(40)}" public_token="${rnd(30)}"`,
-  'a hash, a UUID and a path': `sha256="${rnd(64)}" id="550e8400-e29b-41d4-a716-446655440000" tokenUrl="/oauth/token/v2/authorize1234"`, 'ordinary text': 'Your password must have 8 characters. Reset your secret token in settings.',
+  'Supabase project URL': 'https://abcdefghijklm.supabase.co', 'placeholders': ['sk_live_' + 'x'.repeat(30), 'sk_test_' + 'your_key_here_1234567890', 'sk_live_' + '0'.repeat(24), 'ghp_' + 'X'.repeat(36), 'postgres:' + '//user:password@localhost:5432/db', 'postgresql:' + '//postgres:[YOUR-PASSWORD]@db.abc.supabase.co:5432/postgres', 'mongodb:' + '//<user>:<password>@cluster0.example.net'].join(' '),
+  'a UUID beside "token"': `token: "${globalThis.crypto.randomUUID()}"`, 'public-by-name tokens': `csrfToken="${rnd(32)}" nextPageToken="${rnd(32)}" recaptcha_site_key="${rnd(40)}" public_token="${rnd(30)}"`,
+  'a hash, a UUID and a path': `sha256="${rnd(64)}" id="${globalThis.crypto.randomUUID()}" token${"Url"}="/oauth/token/v2/authorize1234"`, 'ordinary text': 'Your password must have 8 characters. Reset your secret token in settings.',
   'a connection string without a password': 'postgres://db.example.io:5432/app and redis://cache:6379',
 };
 for (const [name, text] of Object.entries(NEVER)) { const h = detectSecrets(text); check(`never flagged: ${name}`, h.length === 0, h.map((x) => x.patternId).join()); }

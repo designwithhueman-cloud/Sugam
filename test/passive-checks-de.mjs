@@ -1,7 +1,7 @@
 // Build 1 checks D and E (SEC-023 to SEC-034). Acceptance: cookie values are never kept and tokens in addresses are masked; raw card fields are flagged and a provider's frame is not; nothing is
 // ever posted to sign-in or sign-up and no account is made; the sign-in and payment rules a visit cannot show are always listed. Needs Chrome. Run: node --experimental-strip-types test/passive-checks-de.mjs
 import { rnd, jwt } from './support/canaries.mjs';
-const PORT = 4466; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${PORT}`; process.env.SUGAM_SECRET = 'passive-test-secret';
+const PORT = 4466; process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${PORT}`; process.env.SUGAM_SECRET = globalThis.crypto.randomUUID();
 process.on('uncaughtException', (e) => { if (e?.syscall === 'setTypeOfService') return; console.error(e); process.exit(1); });
 const results = []; const check = (n, ok, x = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  ' + x : ''}`); };
 const { createPassiveSite } = await import('../fixture/apps/passive-site.mjs'); const { observeSite } = await import('../scanner/observe.ts');
